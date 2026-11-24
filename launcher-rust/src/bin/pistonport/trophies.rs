@@ -1,15 +1,16 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use crate::trophy_data::{Tier, parse_trp_icons};
-use rune::{Image, ImageCache};
+use gpui::{Image, ImageFormat};
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Trophy {
     pub id: u32,
     pub name: String,
     pub detail: String,
     pub tier: Tier,
-    pub icon: Option<Image>,
+    pub icon: Option<Arc<Image>>,
 }
 
 #[derive(Default)]
@@ -19,7 +20,7 @@ pub struct TrophyPage {
     pub unlocked: BTreeSet<u32>,
 }
 
-pub fn parse_catalog(frame: &[u8], images: &ImageCache) -> Result<Vec<Trophy>, String> {
+pub fn parse_catalog(frame: &[u8]) -> Result<Vec<Trophy>, String> {
     let invalid = || "Could not read trophy metadata.".to_owned();
     let header = frame.get(..4).ok_or_else(invalid)?;
     let length = u32::from_le_bytes(header.try_into().map_err(|_| invalid())?) as usize;
@@ -59,7 +60,9 @@ pub fn parse_catalog(frame: &[u8], images: &ImageCache) -> Result<Vec<Trophy>, S
             name: name.into(),
             detail: detail.into(),
             tier,
-            icon: icons.remove(&id).map(|png| images.load(png)),
+            icon: icons
+                .remove(&id)
+                .map(|png| Arc::new(Image::from_bytes(ImageFormat::Png, png))),
         });
     }
     if rows.is_empty() {
