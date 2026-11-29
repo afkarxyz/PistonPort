@@ -681,7 +681,9 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
     u32 frame_limit = current_limit();
     auto frame_period = frame_limit ? std::chrono::nanoseconds(1000000000 / frame_limit)
                                     : std::chrono::nanoseconds(0);
-    auto next_flip = std::chrono::steady_clock::now();
+    const auto initial_now = std::chrono::steady_clock::now();
+    auto next_flip = initial_now;
+    auto next_tick = initial_now;
     std::printf("VideoOut: vblank %u Hz, frame limit %u FPS\n",
                 EmulatorSettings.GetVblankFrequency(), frame_limit);
 
@@ -709,11 +711,15 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
             frame_limit = limit;
             frame_period = limit ? std::chrono::nanoseconds(1000000000 / limit) : std::chrono::nanoseconds(0);
             immediate_flips = limit != 0 || unlimited_presentation;
-            next_flip = std::chrono::steady_clock::now();
+            const auto reset_now = std::chrono::steady_clock::now();
+            next_flip = reset_now;
+            next_tick = reset_now;
             std::printf("VideoOut: frame limit %u FPS\n", limit);
         }
         timer.Start();
-        const auto tick_deadline = std::chrono::steady_clock::now() + vblank_period;
+        const auto tick_now = std::chrono::steady_clock::now();
+        next_tick = SpartanFramePacing::NextFlipDeadline(next_tick, tick_now, vblank_period);
+        const auto tick_deadline = next_tick;
 
         if (DebugState.IsGuestThreadsPaused()) {
             DrawLastFrame();
@@ -783,6 +789,7 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
         }
         while (!token.stop_requested()) {
             if (std::chrono::steady_clock::now() >= tick_deadline) break;
+            if (frame_limit && next_flip >= tick_deadline) break;
             {
                 std::unique_lock lk{mutex};
                 if (!request_cv.wait_until(lk, tick_deadline,
@@ -804,6 +811,9 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
                 // interval.
                 next_flip = SpartanFramePacing::NextFlipDeadline(
                     next_flip, std::chrono::steady_clock::now(), frame_period);
+                if (frame_period == vblank_period && next_flip > next_tick) {
+                    next_tick = next_flip;
+                }
                 Flip(request);
                 FRAME_END;
             }

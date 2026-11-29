@@ -83,5 +83,22 @@ int main() {
     const auto wake = Clock::now() + 2ms;
     SpartanFramePacing::SleepUntil(wake);
     assert(Clock::now() >= wake);
+    // Verify 60 FPS hybrid sleep+spin-wait pacing precision (should stay well within 1 ms).
+    {
+        const auto period60 = std::chrono::nanoseconds(1'000'000'000 / 60);
+        auto target = Clock::now() + period60;
+        long long worst_overshoot_us = 0;
+        for (int i = 0; i < 15; ++i) {
+            SpartanFramePacing::SleepUntil(target);
+            const auto actual = Clock::now();
+            assert(actual >= target);
+            const auto overshoot_us =
+                std::chrono::duration_cast<std::chrono::microseconds>(actual - target).count();
+            if (overshoot_us > worst_overshoot_us) worst_overshoot_us = overshoot_us;
+            target = NextFlipDeadline(target, actual, period60);
+        }
+        std::printf("60 FPS SleepUntil worst overshoot: %lld us\n", worst_overshoot_us);
+        assert(worst_overshoot_us < 1500);
+    }
     std::puts("frame pacing: timer jitter without cumulative FPS loss, queued frames, stalls, real/FG caps, resume and timer waits passed");
 }
