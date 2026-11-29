@@ -390,6 +390,9 @@ pub fn text_input<S: 'static>(
         .on_change(on_change)
         .build(&theme.kit)
         .key(key.to_owned())
+        .fill(theme.kit.c.bg_deep)
+        .hover(theme.kit.c.bg_base)
+        .border(1.0, theme.kit.c.border_base)
 }
 
 /// Astryx-styled wrapper around `rune_kit::Loader`.
