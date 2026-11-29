@@ -7,9 +7,9 @@ use std::ops::Deref;
 
 use rune::{Color, El, Icon, ScrollFade, ScrollSpec, TextStyle, Tx, col, icon, row, text};
 use rune_kit::{
-    Button, ButtonVariant, BySize, ControlSize, IconButton, IconButtonVariant, Kit, Loader,
-    ScrollBar, Select, SelectAppearance, State, StateColors, Switch, SwitchLook, SwitchMetrics,
-    TextInput, ToastRegion,
+    Button, ButtonVariant, BySize, ControlSize, Divider, IconButton, IconButtonVariant, Kit,
+    Loader, ScrollBar, Select, SelectAppearance, State, StateColors, Switch, SwitchLook,
+    SwitchMetrics, TextInput, ToastRegion,
 };
 
 pub use rune_kit::Placement;
@@ -399,6 +399,20 @@ pub fn loader(theme: &Theme, key: &str, size: f32) -> El {
         .color(theme.kit.c.text_base)
         .build(&theme.kit)
         .key(key.to_owned())
+}
+
+/// Astryx-styled horizontal divider wrapping `rune_kit::Divider`.
+pub fn divider(theme: &Theme) -> El {
+    Divider::horizontal()
+        .build(&theme.kit)
+        .fill(theme.kit.c.border_muted)
+}
+
+/// Astryx-styled vertical divider wrapping `rune_kit::Divider`.
+pub fn v_divider(theme: &Theme) -> El {
+    Divider::vertical()
+        .build(&theme.kit)
+        .fill(theme.kit.c.border_muted)
 }
 
 /// Astryx-styled status badge (`Success` pill).

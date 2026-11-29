@@ -951,14 +951,16 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
             col()
                 .key("settings-graphics-content")
                 .w_full()
-                .gap(16.0)
+                .gap(14.0)
                 .child(presets.key("presets-card"))
+                .child(astryx::divider(kit).key("graphics-presets-divider"))
                 .child(
                     row()
                         .key("graphics-columns")
                         .w_full()
-                        .gap(32.0)
+                        .gap(24.0)
                         .child(left.key("graphics-left"))
+                        .child(astryx::v_divider(kit).key("graphics-col-divider"))
                         .child(right.key("graphics-right")),
                 )
         }
@@ -1081,8 +1083,9 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
             row()
                 .key("settings-upscaling-content")
                 .w_full()
-                .gap(32.0)
+                .gap(24.0)
                 .child(left.key("upscaling-left"))
+                .child(astryx::v_divider(kit).key("upscaling-col-divider"))
                 .child(right.key("upscaling-right"))
         }
         SettingsTab::Gameplay => {
@@ -1178,8 +1181,9 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
             row()
                 .key("settings-gameplay-content")
                 .w_full()
-                .gap(32.0)
+                .gap(24.0)
                 .child(left.key("gameplay-left"))
+                .child(astryx::v_divider(kit).key("gameplay-col-divider"))
                 .child(right.key("gameplay-right"))
         }
         SettingsTab::System => {
@@ -1377,8 +1381,11 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
                 .w_full()
                 .gap(12.0)
                 .child(source_card.key("source-card"))
+                .child(astryx::divider(kit).key("system-divider-1"))
                 .child(update_card.key("update-card"))
+                .child(astryx::divider(kit).key("system-divider-2"))
                 .child(diag_card.key("diag-card"))
+                .child(astryx::divider(kit).key("system-divider-3"))
                 .child(support_card.key("support-card"))
         }
     };
@@ -1587,7 +1594,9 @@ fn saves(app: &App, kit: &Kit) -> El {
     if let Some(slot) = app.slots.iter().find(|slot| slot.id == "default") {
         list = list.child(save_row(app, kit, slot, "Start or continue your own game."));
     }
-    list = list.child(col().pt(9.0).child(medium(kit, "Built-In Save")));
+    list = list
+        .child(col().py(6.0).child(astryx::divider(kit).key("saves-builtin-divider")))
+        .child(medium(kit, "Built-In Save"));
     for slot in app.slots.iter().filter(|slot| slot.is_builtin()) {
         list = list.child(save_row(
             app,
@@ -1602,7 +1611,9 @@ fn saves(app: &App, kit: &Kit) -> El {
         .filter(|slot| slot.id != "default" && !slot.is_builtin())
         .peekable();
     if imported.peek().is_some() {
-        list = list.child(col().pt(9.0).child(medium(kit, "Imported Saves")));
+        list = list
+            .child(col().py(6.0).child(astryx::divider(kit).key("saves-imported-divider")))
+            .child(medium(kit, "Imported Saves"));
         for slot in imported {
             list = list.child(save_row(app, kit, slot, ""));
         }
