@@ -1416,6 +1416,7 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
         ));
     page_frame(kit, "settings-page", "Settings", header_actions)
         .child(tab_bar)
+        .child(astryx::divider(kit).key("settings-tab-divider"))
         .child(
             scroll(kit, scroll_key, content.pb(12.0)).transition(enter_only(
                 Transition::offset(0.0, 8.0).combined(Transition::opacity()),
