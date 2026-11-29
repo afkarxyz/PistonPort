@@ -928,7 +928,10 @@ static void update_dualsense(SDL_Gamepad *g, PadData *d) {
             r2_under_click=d->r2>0;
             d->r2=0; d->buttons&=~(uint32_t)BTN_R2;
         }
-    } else if (ds_sent.sent_to==g) { const DsTrigger off=ds_trigger_off(); ds_set_triggers(g,&off,&off); }
+    } else {
+        const DsTrigger off=ds_trigger_off();
+        ds_set_triggers(g,&off,&off);
+    }
     if (features & DS_MOTION) update_motion(g,d);
 }
 /* Also while the settings menu is open, where its gain slider is. */

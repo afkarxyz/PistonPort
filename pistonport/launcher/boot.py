@@ -361,6 +361,7 @@ def resolve_runtime_env(values, base_env=None, *, ram_gib=None, adapters=None):
     env.setdefault("SPARTAN_ASYNC_SHADERS", "1" if async_shaders else "0")
     env.setdefault("SPARTAN_VIBRATION", str(vibration))
     env.setdefault("SPARTAN_GLYPH_STYLE", glyph_style)
+    env.setdefault("SPARTAN_DUALSENSE", "none")
     if gpu_id.isdigit():
         env.setdefault("SPARTAN_GPU_ID", gpu_id)
     if monitor.isdigit():
