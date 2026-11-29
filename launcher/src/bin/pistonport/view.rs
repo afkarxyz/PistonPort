@@ -588,11 +588,11 @@ fn footer(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
                 .child(slot),
         );
     }
-    if app.playing {
+    let play_action = if app.playing {
         let label = if app.stopping { "Stopping…" } else { "Stop" };
-        let stop_btn = astryx::button(
+        astryx::button(
             kit,
-            "stop",
+            "footer-play-action",
             label,
             Some(&icons::STOP),
             astryx::Variant::Destructive,
@@ -603,20 +603,20 @@ fn footer(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
                     Box::new(|app: &mut App, tx| app.update(Message::StopGame, tx));
                 f
             }),
-        );
-        frame = frame.child(stop_btn);
+        )
     } else {
-        let play_btn = action(
+        action(
             kit,
-            "play",
+            "footer-play-action",
             "Play",
             &icons::PLAY,
             (!app.busy).then_some(Message::Play),
             ButtonVariant::Contrast,
-        );
-        frame = frame.child(play_btn);
+        )
     }
-    frame
+    .w(124.0)
+    .transition(Transition::none());
+    frame.child(play_action)
 }
 
 fn selection<T: Clone + 'static>(
