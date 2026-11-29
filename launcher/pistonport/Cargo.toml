@@ -14,8 +14,8 @@ fs2 = "0.4"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 rfd = "0.17"
 tempfile = "3"
-rune = { git = "https://github.com/anomalyco/rune", rev = "bc988927d56c11558a51364d8399b8f5767e6955", default-features = false, features = ["accessibility", "embedded-fonts", "tooling"] }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "bc988927d56c11558a51364d8399b8f5767e6955", default-features = false }
+rune = { git = "https://github.com/anomalyco/rune", rev = "c92399f51528be7fd49a7d9937865f9037f44337", default-features = false, features = ["accessibility", "embedded-fonts", "tooling"] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "c92399f51528be7fd49a7d9937865f9037f44337", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
@@ -25,9 +25,9 @@ winresource = "0.1"
 
 # Rune uses these Windows and text pipeline fixes from the same revision.
 [patch.crates-io]
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "bc988927d56c11558a51364d8399b8f5767e6955" }
-winit = { git = "https://github.com/anomalyco/rune", rev = "bc988927d56c11558a51364d8399b8f5767e6955" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "bc988927d56c11558a51364d8399b8f5767e6955" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "bc988927d56c11558a51364d8399b8f5767e6955" }
-accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "bc988927d56c11558a51364d8399b8f5767e6955" }
-accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "bc988927d56c11558a51364d8399b8f5767e6955" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "c92399f51528be7fd49a7d9937865f9037f44337" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "c92399f51528be7fd49a7d9937865f9037f44337" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "c92399f51528be7fd49a7d9937865f9037f44337" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "c92399f51528be7fd49a7d9937865f9037f44337" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "c92399f51528be7fd49a7d9937865f9037f44337" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "c92399f51528be7fd49a7d9937865f9037f44337" }
