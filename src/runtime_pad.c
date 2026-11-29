@@ -1535,10 +1535,20 @@ static void overlay_chords(PadData *d) {
 /* After the menu or the text dialog closes, buttons still held (the Cross that accepted a
  * name) stay hidden until released: the game would take them as a new press. */
 static int hold_after_capture;
+static int gow3_pad_extras(void) {
+    static int cached=-1;
+    if (cached<0) {
+        const char *v=getenv("SPARTAN_GOW3_HOOKS");
+        cached=v && !strcmp(v,"1");
+    }
+    return cached;
+}
 static void sample(PadData *d) {
     sample_host(d);
-    qte_fps_cap(d->timestamp);
-    r1_fps_cap(d, __atomic_load_n(&runtime_player_object, __ATOMIC_RELAXED));
+    if (gow3_pad_extras()) {
+        qte_fps_cap(d->timestamp);
+        r1_fps_cap(d, __atomic_load_n(&runtime_player_object, __ATOMIC_RELAXED));
+    }
     if (spartanportgpu_overlay_captures_input()) { hold_after_capture=1; click.side=-1; reset_dodge(); reset_weapon_cycle(); reset_switch_attack(); return; }
     record_sample(d); /* the click sources as they are: a replay plays them again */
     read_inject();
@@ -1549,15 +1559,17 @@ static void sample(PadData *d) {
     uint8_t *axes[4]={&d->left_x,&d->left_y,&d->right_x,&d->right_y};
     for (int i=0;i<4;++i) if (injected.stick[i]>=0) *axes[i]=(uint8_t)injected.stick[i];
     overlay_chords(d);
-    note_game_menu(d); /* before the actions turn into the buttons they press */
-    apply_combos(d);
-    apply_free_camera(d);
-    apply_switch_attack(d);
-    apply_dodge(d);
-    apply_weapon_cycle(d);
-    apply_mouse_aim(d);
-    note_pause_key(d);
-    engine_fps_combo(d);
+    if (gow3_pad_extras()) {
+        note_game_menu(d); /* before the actions turn into the buttons they press */
+        apply_combos(d);
+        apply_free_camera(d);
+        apply_switch_attack(d);
+        apply_dodge(d);
+        apply_weapon_cycle(d);
+        apply_mouse_aim(d);
+        note_pause_key(d);
+        engine_fps_combo(d);
+    }
     play_click(d);
     if (hold_after_capture) {
         if (d->buttons) d->buttons=0;

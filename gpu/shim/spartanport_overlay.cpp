@@ -3344,23 +3344,26 @@ bool HandleEvent(const SDL_Event& event) {
             const char* env = std::getenv("SPARTAN_FRAME_CAPTURE_KEY");
             return env && *env == '1';
         }();
-        // Hold F9: Right raises the engine frame rate 5 FPS, Left lowers it (held arrows repeat).
-        // F9 and the arrows pressed with it never reach the game.
-        if (event.key.key == SDLK_F9) {
+        static const bool gow3_hotkeys = [] {
+            const char* env = std::getenv("SPARTAN_GOW3_HOOKS");
+            return env && *env == '1';
+        }();
+        // Hold F9: Right raises the engine frame rate 5 FPS, Left lowers it (GoW3 only).
+        if (gow3_hotkeys && event.key.key == SDLK_F9) {
             return true;
         }
-        if ((event.key.key == SDLK_RIGHT || event.key.key == SDLK_LEFT) &&
+        if (gow3_hotkeys && (event.key.key == SDLK_RIGHT || event.key.key == SDLK_LEFT) &&
             SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_F9]) {
             if (down) {
                 StepEngineFps(event.key.key == SDLK_RIGHT ? 1 : -1);
             }
             return true;
         }
-        // Hold F10 and press 1 to 8: switches that cheat (#320). F10 and those keys never reach the game.
-        if (event.key.key == SDLK_F10) {
+        // Hold F10 and press 1 to 8: switches GoW3 cheats (GoW3 only).
+        if (gow3_hotkeys && event.key.key == SDLK_F10) {
             return true;
         }
-        if (event.key.key >= SDLK_1 && event.key.key <= SDLK_8 && f10_held) {
+        if (gow3_hotkeys && event.key.key >= SDLK_1 && event.key.key <= SDLK_8 && f10_held) {
             if (down && !event.key.repeat) {
                 const int number = int(event.key.key - SDLK_1) + 1;
                 const int on = SpartanSettings::ToggleCheat(number);

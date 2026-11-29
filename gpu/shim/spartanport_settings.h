@@ -220,7 +220,7 @@ struct Values {
     /// DualSense extras (src/dualsense.h), shown in the menu while a DualSense is connected.
     /// Live, except the speaker, which is taken when the game opens its audio ports at start.
     std::atomic<bool> dualsense_triggers{false}, dualsense_hitflash{false}, dualsense_qte{false};
-    std::atomic<bool> dualsense_speaker{true}, dualsense_motion{true}, dualsense_gyroaim{true};
+    std::atomic<bool> dualsense_speaker{false}, dualsense_motion{false}, dualsense_gyroaim{false};
     /// The pad speaker's preamp gain, 0 to 7.
     std::atomic<int> dualsense_speaker_gain{4};
     std::atomic<int> glyph_style{0}; ///< PlayStation, Xbox, Nintendo, keyboard, legacy automatic
@@ -234,7 +234,7 @@ struct Values {
     /// Mouse movement in px that counts as one step of a stick prompt (runtime_pad.c). Live.
     std::atomic<int> mouse_prompt_distance{48};
     /// Keep the mouse in the game window while the game has it (window.cpp). Live.
-    std::atomic<bool> mouse_lock{true};
+    std::atomic<bool> mouse_lock{false};
     /// L2 aim with the mouse (runtime_pad.c): 0 relative (follows movement), 1 absolute. Live.
     std::atomic<int> mouse_aim_style{0};
     /// L2 aim sensitivity in percent, 10 to 200: lower needs more mouse for the same stick. Live.
