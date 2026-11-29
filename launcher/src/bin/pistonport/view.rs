@@ -144,7 +144,6 @@ enum ButtonVariant {
     Contrast,
     Neutral,
     GhostMuted,
-    Danger,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -167,7 +166,6 @@ fn piston_button(
         ButtonVariant::Contrast => astryx::Variant::Primary,
         ButtonVariant::Neutral => astryx::Variant::Secondary,
         ButtonVariant::GhostMuted => astryx::Variant::Ghost,
-        ButtonVariant::Danger => astryx::Variant::Destructive,
     };
     let astryx_size = match size {
         ControlSize::Regular => astryx::Size::Regular,
@@ -542,13 +540,12 @@ fn garage(app: &App, kit: &Kit) -> El {
         );
     let play_btn = if app.playing {
         let label = if app.stopping { "Stopping…" } else { "Stop" };
-        piston_button(
+        astryx::hero_button(
             kit,
             "stop",
             label,
-            Some(&icons::STOP),
-            ButtonVariant::Danger,
-            ControlSize::Large,
+            &icons::STOP,
+            astryx::Variant::Destructive,
             false,
             (!app.stopping).then(|| {
                 let f: Box<dyn Fn(&mut App, &mut rune::Tx) + 'static> =
@@ -556,19 +553,20 @@ fn garage(app: &App, kit: &Kit) -> El {
                 f
             }),
         )
-        .w(176.0)
-        .h(48.0)
     } else {
-        action(
+        astryx::hero_button(
             kit,
             "play",
             "Play",
             &icons::PLAY,
-            (!app.busy).then_some(Message::Play),
-            ButtonVariant::Contrast,
+            astryx::Variant::Secondary,
+            app.busy,
+            (!app.busy).then(|| {
+                let f: Box<dyn Fn(&mut App, &mut rune::Tx) + 'static> =
+                    Box::new(|app: &mut App, tx| app.update(Message::Play, tx));
+                f
+            }),
         )
-        .w(176.0)
-        .h(48.0)
     };
     let overlay = col()
         .key("garage-play-overlay")
