@@ -7,8 +7,9 @@ use std::ops::Deref;
 
 use rune::{Color, El, Icon, ScrollFade, ScrollSpec, TextStyle, Tx, col, icon, row, text};
 use rune_kit::{
-    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Loader, ScrollBar,
-    Select, SelectAppearance, State, StateColors, Switch, TextInput, ToastRegion,
+    Button, ButtonVariant, BySize, ControlSize, IconButton, IconButtonVariant, Kit, Loader,
+    ScrollBar, Select, SelectAppearance, State, StateColors, Switch, SwitchLook, SwitchMetrics,
+    TextInput, ToastRegion,
 };
 
 pub use rune_kit::Placement;
@@ -49,11 +50,13 @@ impl Theme {
         kit.c.layer_01 = rgba(0x262626ff);
         kit.c.layer_02 = rgba(0x303030ff);
         kit.c.layer_03 = rgba(0x3a3a3aff);
-        kit.c.layer_04 = rgba(0x474747ff);
+        kit.c.layer_04 = rgba(0x525252ff);
         kit.c.bg_button_neutral = rgba(0x303030ff);
         kit.c.bg_contrast = rgba(0xf1f1f1ff);
         kit.c.bg_accent = rgba(0xf1f1f1ff);
         kit.c.bg_icon_button_contrast = rgba(0xf1f1f1ff);
+        kit.c.knob = rgba(0x262626ff);
+        kit.c.knob_on = rgba(0x262626ff);
         kit.c.text_base = rgba(0xffffffff);
         kit.c.text_muted = rgba(0x9e9e9eff);
         kit.c.text_faint = rgba(0x737373ff);
@@ -105,6 +108,23 @@ impl Theme {
         kit.radius.sm = 8.0;
         kit.radius.md = 10.0;
         kit.radius.lg = 12.0;
+
+        // Astryx Neutral Dark Switch geometry & flat look (40x24 track, circular dark surface knob)
+        let sw = SwitchMetrics {
+            track_width: 40.0,
+            track_height: 24.0,
+            knob_width: 18.0,
+            knob_height: 18.0,
+            inset: 3.0,
+        };
+        kit.metrics.switch = Some(BySize {
+            mini: sw,
+            small: sw,
+            regular: sw,
+            large: sw,
+            extra_large: sw,
+        });
+        kit.metrics.switch_look = Some(SwitchLook::flat(&kit));
 
         Self {
             kit,
@@ -307,6 +327,7 @@ pub fn switch<S: 'static>(
     Switch::new(checked)
         .label(label)
         .hide_label()
+        .flat()
         .disabled(disabled)
         .on_toggle_tx(on_toggle)
         .build(&theme.kit)
