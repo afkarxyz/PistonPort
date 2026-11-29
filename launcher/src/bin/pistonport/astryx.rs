@@ -70,6 +70,8 @@ impl Theme {
         kit.c.border_focus = rgba(0xf1f1f1ff);
         kit.c.hover = rgba(0xffffff0d);
         kit.c.pressed = rgba(0xffffff1a);
+        kit.c.contrast_hover = rgba(0x0000001a);
+        kit.c.contrast_pressed = rgba(0x0000002e);
         kit.c.scrim = rgba(0x000000cc);
 
         // Status roles

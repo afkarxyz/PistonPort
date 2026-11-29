@@ -1468,7 +1468,7 @@ fn controls(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
             "Save Controls",
             &icons::SAVE,
             active.then_some(Message::Save),
-            ButtonVariant::Neutral,
+            ButtonVariant::Contrast,
         ));
     let headings = control_columns(
         medium(kit, "Action"),
