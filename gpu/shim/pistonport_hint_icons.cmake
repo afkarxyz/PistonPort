@@ -1,5 +1,5 @@
 # Embed the same DualShock PNGs used by the Rune launcher's Controls tab.
-set(pistonport_pad_assets "${CMAKE_CURRENT_SOURCE_DIR}/../launcher-rust/assets/pads")
+set(pistonport_pad_assets "${CMAKE_CURRENT_SOURCE_DIR}/../launcher/assets/pads")
 set(pistonport_icon_header "#pragma once\nnamespace PistonPortPadIcons {\n")
 foreach(icon IN ITEMS
     icons/playstation/playstation_stick_l.png

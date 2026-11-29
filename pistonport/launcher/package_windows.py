@@ -66,7 +66,7 @@ def stage_licenses(runtime):
         (repo / "LICENSE", "SpartanPort-GPL.txt"),
         (project / "LICENSE.txt", "shadPS4-GPL.txt"),
         (here / "lucide/LICENSE", "Lucide.txt"),
-        (repo / "launcher-rust/assets/pads/LICENSE.txt", "Controller-art.txt"),
+        (repo / "launcher/assets/pads/LICENSE.txt", "Controller-art.txt"),
         (repo / "gpu/third_party/fonts/LICENSE-DejaVu.txt", "DejaVu.txt"),
         (repo / "gpu/third_party/imgui/LICENSE.txt", "Dear-ImGui.txt"),
     ):
@@ -75,7 +75,7 @@ def stage_licenses(runtime):
         if file.is_file() and "LICENSE" in file.name.upper():
             copy(file, licenses / ("pyelftools-" + file.name))
     cargo_licenses(licenses / "PKG-reader", project / "pkg/Cargo.toml")
-    cargo_licenses(licenses / "Rust-launcher", repo / "launcher-rust/pistonport/Cargo.toml", ("+1.100.1",))
+    cargo_licenses(licenses / "Rust-launcher", repo / "launcher/pistonport/Cargo.toml", ("+1.100.1",))
 
 
 def stage(runtime):

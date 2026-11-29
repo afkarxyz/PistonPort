@@ -1,38 +1,21 @@
 out/
 __pycache__/
 user/
-*.mp4
-/*.ini
-fsr4_shaders/
-pgo/
-*.png
-# Documentation pictures are part of the repository.
-!docs/images/*.png
-last_run.log
-last_run.jsonl
 dist/
+pgo/
+fsr4_shaders/
 fsr4_411/
 vkd3d-proton.cache
-tools/fsr4cap/*.exe
 perf.data
-# Local leftovers: patch backups, generated SPIR-V, analysis outputs, test saves and routes
+last_run.log
+last_run.jsonl
+*.mp4
 *.orig
+/*.ini
 /*.spv
-/1060/
-/docs/savedata_route/
-/docs/route*.txt
-/docs/route_run.log
-mods.json
-patches.json
-gamecontrollerdb.txt
-!launcher/spartanport.png
-!scripts/controller_diagrams/xbox.png
-!scripts/controller_diagrams/nintendo.png
-!launcher/logo.png
-!packaging/icon/monogram.png
 /.vscode
 
-# The launcher's data files when it runs from a checkout (data folder = this folder).
+# Runtime / launcher data files when running from a checkout.
 /settings.json
 /launcher_gpu.txt
 /launcher_error.log
@@ -41,23 +24,21 @@ gamecontrollerdb.txt
 /patches.json
 /game_icon.ico
 /launcher/piston-game.ico
-/legacy-migrated
-/shortcut-migrated
 /mods/
-# Rust launcher (docs/specs/2026-10-21-rust-launcher-design.md)
-launcher-rust/target/
-launcher-rust/pistonport/target/
-!launcher-rust/assets/*.png
-!launcher-rust/assets/pads/**/*.png
-!docs/specs/assets/**/*.png
-# Brainstorming companion sessions
-.superpowers/
-# Local agent plans and specs (superpowers skills), not shared for now
-/docs/superpowers/
+gamecontrollerdb.txt
 
-# PistonPort launcher source artwork and local build inputs.
-!pistonport/launcher/*.png
+# Images are ignored by default except tracked documentation, launcher, and pad assets.
+*.png
 !docs/images/pistonport/*.png
+!launcher/assets/*.png
+!launcher/assets/pads/**/*.png
+!pistonport/launcher/*.png
+
+# Rust launcher build outputs.
+launcher/target/
+launcher/pistonport/target/
+
+# PistonPort local build/runtime inputs (game dumps & staged output).
 /PistonPort.Runtime/
 /PistonPort.exe
 /native-profile/

@@ -19,11 +19,10 @@ if ((Resolve-Path $Source).Path -ne $repo) {
         'gpu/shim/spartanport_settings.cpp',
         'gpu/shim/spartanport_settings.h',
         'gpu/spartanportgpu.h',
-        'gpu/tools/overlay_preview.cpp',
         'src/runtime_pad.c',
         'tests/test_pad_map.c'
     )
-    $padIcons = 'launcher-rust/assets/pads/icons/playstation'
+    $padIcons = 'launcher/assets/pads/icons/playstation'
     $runtimeFiles += Get-ChildItem -LiteralPath "$repo/$padIcons" -File -Filter '*.png' |
         ForEach-Object { "$padIcons/$($_.Name)" }
     $options = $runtimeFiles | ForEach-Object { "--exclude=$_" }
