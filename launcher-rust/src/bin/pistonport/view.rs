@@ -1,12 +1,11 @@
 use std::sync::Arc;
 
 use rune::{
-    Align, Cx, Edge, El, Icon, Image, ImageCache, ScrollFade, ScrollSpec, Spring, SpringPair,
-    SurfaceFit, TextStyle, Transition, col, el, row, text,
+    Align, Cx, Edge, El, Icon, Image, ImageCache, Spring, SpringPair, SurfaceFit, TextStyle,
+    Transition, col, el, row, text,
 };
-use rune_kit::{
-    Kit, Loader, Placement, ScrollBar, Select, SelectAppearance, Switch, TextInput, ToastRegion,
-};
+
+use crate::astryx::{self, Placement, Theme as Kit};
 
 use crate::icons;
 use crate::profile::{
@@ -164,67 +163,26 @@ fn piston_button(
     disabled: bool,
     on_press: Option<Box<dyn Fn(&mut App, &mut rune::Tx) + 'static>>,
 ) -> El {
-    let label_str: String = label.into();
-    let (h, px, gap, icon_sz, font) = match size {
-        ControlSize::Regular => (28.0, 11.0, 6.0, 14.0, TextStyle::new(13.0, 550.0)),
-        ControlSize::Large => (34.0, 13.0, 7.0, 15.0, TextStyle::new(13.5, 580.0)),
+    let astryx_variant = match variant {
+        ButtonVariant::Contrast => astryx::Variant::Primary,
+        ButtonVariant::Neutral => astryx::Variant::Secondary,
+        ButtonVariant::GhostMuted => astryx::Variant::Ghost,
+        ButtonVariant::Danger => astryx::Variant::Destructive,
     };
-    let (bg, bg_hover, bg_press, fg, border) = match variant {
-        ButtonVariant::Contrast => (
-            rune::color::hex("#f3f4f6").unwrap_or(rune::Color::WHITE),
-            rune::Color::WHITE,
-            rune::color::hex("#d8dce3").unwrap_or(rune::Color::WHITE),
-            rune::color::hex("#111318").unwrap_or(rune::Color::BLACK),
-            None,
-        ),
-        ButtonVariant::Neutral => (
-            rune::color::hex("#262932").unwrap_or(kit.c.bg_button_neutral),
-            rune::color::hex("#323642").unwrap_or(kit.c.bg_button_neutral),
-            rune::color::hex("#1e2128").unwrap_or(kit.c.bg_button_neutral),
-            rune::color::hex("#f1f3f5").unwrap_or(kit.c.text_base),
-            Some(rune::Color::WHITE.alpha(0.08)),
-        ),
-        ButtonVariant::GhostMuted => (
-            rune::Color::TRANSPARENT,
-            rune::Color::WHITE.alpha(0.07),
-            rune::Color::WHITE.alpha(0.12),
-            rune::color::hex("#9ea4b2").unwrap_or(kit.c.text_muted),
-            None,
-        ),
-        ButtonVariant::Danger => (
-            rune::color::hex("#d92d20").unwrap_or(kit.c.danger.fg),
-            rune::color::hex("#b42318").unwrap_or(kit.c.danger.fg),
-            rune::color::hex("#912018").unwrap_or(kit.c.danger.fg),
-            rune::Color::WHITE,
-            None,
-        ),
+    let astryx_size = match size {
+        ControlSize::Regular => astryx::Size::Regular,
+        ControlSize::Large => astryx::Size::Large,
     };
-    let mut btn = row()
-        .key(key.into())
-        .role("button")
-        .label(label_str.clone())
-        .h(h)
-        .px(px)
-        .gap(gap)
-        .center()
-        .radius(8.0)
-        .fill(bg);
-    if let Some(bc) = border {
-        btn = btn.border(1.0, bc);
-    }
-    if let Some(ic) = glyph {
-        btn = btn.child(rune::icon(ic, icon_sz).color(fg));
-    }
-    btn = btn.child(text(label_str).font(font).color(fg));
-    if disabled {
-        btn.opacity(0.45).focusable(false)
-    } else {
-        btn = btn.hover(bg_hover).press(bg_press).focusable(true);
-        if let Some(cb) = on_press {
-            btn = btn.on_press_tx(move |app: &mut App, tx| cb(app, tx));
-        }
-        btn
-    }
+    astryx::button(
+        kit,
+        key,
+        label,
+        glyph,
+        astryx_variant,
+        astryx_size,
+        disabled,
+        on_press,
+    )
 }
 
 fn piston_icon_button(
@@ -237,52 +195,20 @@ fn piston_icon_button(
     size: ControlSize,
     on_press: impl Fn(&mut App, &mut rune::Tx) + 'static,
 ) -> El {
-    let (dim, icon_sz) = match size {
-        ControlSize::Regular => (26.0, 14.0),
-        ControlSize::Large => (34.0, 16.0),
+    let astryx_size = match size {
+        ControlSize::Regular => astryx::Size::Regular,
+        ControlSize::Large => astryx::Size::Large,
     };
-    let (bg, bg_hover, bg_press, fg, border) = if neutral {
-        (
-            rune::color::hex("#262932").unwrap_or(kit.c.bg_button_neutral),
-            if danger_hover {
-                rune::color::hex("#d92d20").unwrap_or(kit.c.danger.fg)
-            } else {
-                rune::color::hex("#323642").unwrap_or(kit.c.bg_button_neutral)
-            },
-            if danger_hover {
-                rune::color::hex("#b42318").unwrap_or(kit.c.danger.fg)
-            } else {
-                rune::color::hex("#1e2128").unwrap_or(kit.c.bg_button_neutral)
-            },
-            rune::color::hex("#f1f3f5").unwrap_or(kit.c.text_base),
-            Some(rune::Color::WHITE.alpha(0.08)),
-        )
-    } else {
-        (
-            rune::Color::TRANSPARENT,
-            rune::Color::WHITE.alpha(0.08),
-            rune::Color::WHITE.alpha(0.14),
-            rune::color::hex("#9ea4b2").unwrap_or(kit.c.text_muted),
-            None,
-        )
-    };
-    let mut btn = el()
-        .key(key.into())
-        .role("button")
-        .label(label.into())
-        .size(dim, dim)
-        .center()
-        .radius(8.0)
-        .fill(bg)
-        .hover(bg_hover)
-        .press(bg_press)
-        .focusable(true)
-        .child(rune::icon(glyph, icon_sz).color(fg))
-        .on_press_tx(on_press);
-    if let Some(bc) = border {
-        btn = btn.border(1.0, bc);
-    }
-    btn
+    astryx::icon_button(
+        kit,
+        key,
+        label,
+        glyph,
+        neutral,
+        danger_hover,
+        astryx_size,
+        on_press,
+    )
 }
 
 fn action(
@@ -318,16 +244,12 @@ fn caption(kit: &Kit, key: &str, label: &str, glyph: &'static Icon, message: Mes
 }
 
 pub fn view(app: &App, _: &mut Cx<App>) -> El {
-    let mut kit = Kit::neutral(true);
-    // Give neutral buttons and dropdown triggers a smooth elevated fill without harsh borders.
-    kit.c.bg_button_neutral = rune::color::hex("#2a2d34").unwrap_or(kit.c.bg_button_neutral);
-    kit.c.hover = rune::Color::WHITE.alpha(0.08);
-    kit.c.pressed = rune::Color::WHITE.alpha(0.14);
-    kit.elevation.button_neutral = Vec::new();
-    kit.glyph.chevron_down = &icons::CHEVRON_DOWN;
-    kit.glyph.chevron_up = &icons::CHEVRON_UP;
-    kit.glyph.check_small = &icons::CHECK;
-    kit.glyph.close = &icons::CLOSE;
+    let mut kit = Kit::neutral_dark();
+    kit.kit.elevation.button_neutral = Vec::new();
+    kit.kit.glyph.chevron_down = &icons::CHEVRON_DOWN;
+    kit.kit.glyph.chevron_up = &icons::CHEVRON_UP;
+    kit.kit.glyph.check_small = &icons::CHECK;
+    kit.kit.glyph.close = &icons::CLOSE;
     let mut overlays = Vec::new();
     let assets = app.assets.as_ref();
     let brand = row()
@@ -449,9 +371,9 @@ pub fn view(app: &App, _: &mut Cx<App>) -> El {
         shell = shell.child(footer(app, &kit, &mut overlays));
     }
     if let Some(notice) = &app.toast {
-        overlays.push(ToastRegion::new().toast(toast_card(app, &kit, notice)).build(&kit));
+        overlays.push(astryx::toast_region(&kit, toast_card(app, &kit, notice)));
     }
-    rune_kit::root(shell, overlays)
+    astryx::root(shell, overlays)
 }
 
 fn toast_card(app: &App, kit: &Kit, notice: &ToastNotice) -> El {
@@ -581,13 +503,7 @@ fn welcome(app: &App, kit: &Kit) -> El {
             &app.status
         };
         return page
-            .child(
-                Loader::new()
-                    .size(28.0)
-                    .color(kit.c.text_base)
-                    .build(kit)
-                    .key("welcome-loader"),
-            )
+            .child(astryx::loader(kit, "welcome-loader", 28.0))
             .child(muted(kit, label));
     }
     page.child(heading(kit, "Choose Your Game Source"))
@@ -740,39 +656,38 @@ fn selection<T: Clone + 'static>(
 ) -> El {
     let labels: Vec<_> = options.iter().map(|(_, label)| label.clone()).collect();
     let toggle = key.to_owned();
-    let first_overlay = overlays.len();
-    let trigger = Select::new(key, &labels)
-        .label(title)
-        .current(Some(current))
-        .width(width)
-        .appearance(SelectAppearance::Field)
-        .placement(placement)
-        .disabled(app.busy)
-        .open(app.menu.as_deref() == Some(key))
-        .on_toggle(move |app: &mut App| {
+    let min_menu_w = if key == "save-slot" {
+        365.0
+    } else if matches!(key, "gpu-adapter" | "display-monitor") {
+        280.0
+    } else if matches!(key, "compat-mode" | "render-resolution") {
+        215.0
+    } else {
+        width.max(160.0)
+    };
+    astryx::select(
+        kit,
+        key,
+        title,
+        current,
+        &labels,
+        width,
+        min_menu_w,
+        placement,
+        app.busy,
+        app.menu.as_deref() == Some(key),
+        move |app: &mut App| {
             app.menu = (app.menu.as_ref() != Some(&toggle)).then(|| toggle.clone());
-        })
-        .on_close(|app: &mut App| app.menu = None)
-        .on_choose(move |app: &mut App, label, tx| {
+        },
+        |app: &mut App| app.menu = None,
+        move |app: &mut App, label, tx| {
             app.menu = None;
             if let Some((choice, _)) = options.iter().find(|(_, name)| name == label) {
                 app.update(choose(choice.clone()), tx);
             }
-        })
-        .build(kit, overlays);
-    // Rune mounts the menu surface last. Widen it for the more descriptive choices.
-    if let Some(menu) = overlays[first_overlay..].last_mut() {
-        menu.set_min_w(if key == "save-slot" {
-            365.0
-        } else if matches!(key, "gpu-adapter" | "display-monitor") {
-            280.0
-        } else if matches!(key, "compat-mode" | "render-resolution") {
-            215.0
-        } else {
-            width.max(160.0)
-        });
-    }
-    trigger.fill(kit.c.bg_button_neutral)
+        },
+        overlays,
+    )
 }
 
 fn page_frame(kit: &Kit, key: &str, title: &str, actions: El) -> El {
@@ -817,13 +732,7 @@ fn toggle_switch(
     active: bool,
     on_toggle: impl Fn(&mut App, &mut rune::Tx) + 'static,
 ) -> El {
-    Switch::new(checked)
-        .label(label)
-        .hide_label()
-        .disabled(!active)
-        .on_toggle_tx(on_toggle)
-        .build(kit)
-        .key(key.to_owned())
+    astryx::switch(kit, key, label, checked, !active, on_toggle)
 }
 
 fn preset_button(kit: &Kit, key: &str, label: &str, preset: Preset, active: bool) -> El {
@@ -1298,17 +1207,18 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
                 .as_ref()
                 .filter(|(path, _)| path == app.source.text.trim())
                 .map(|(_, identity)| muted(kit, identity).key("game-identity"));
-            let source = TextInput::new(&app.source)
-                .width(None)
-                .label("Game Source")
-                .placeholder("Choose a playable PKG or extracted game folder")
-                .disabled(!active)
-                .on_edit(|app: &mut App| &mut app.source)
-                .on_change(|app: &mut App, _| app.dirty())
-                .build(kit)
-                .key("game-source")
-                .grow(1.0)
-                .min_w(0.0);
+            let source = astryx::text_input(
+                kit,
+                "game-source",
+                &app.source,
+                "Game Source",
+                "Choose a playable PKG or extracted game folder",
+                !active,
+                |app: &mut App| &mut app.source,
+                |app: &mut App, _| app.dirty(),
+            )
+            .grow(1.0)
+            .min_w(0.0);
             let source_card = col()
                 .w_full()
                 .padding(14.0)
@@ -1526,19 +1436,7 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
 }
 
 fn scroll(kit: &Kit, key: &str, content: El) -> El {
-    col()
-        .key(key.to_owned())
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .scroll_fade(
-            ScrollFade::feather(18.0).stops(&[(0.25, 0.16), (0.5, 0.5), (0.75, 0.84)]),
-        )
-        .child(content.pr(14.0))
-        .scroll_bar(kit)
+    astryx::scroll_area(kit, key, content)
 }
 
 fn control_columns(action: El, keyboard: El, playstation: El, xbox: El) -> El {
@@ -1654,9 +1552,7 @@ fn save_row(app: &App, kit: &Kit, slot: &Slot, detail: &str) -> El {
         row()
             .key(format!("active-save-{}", slot.id))
             .center_y()
-            .gap(6.0)
-            .child(rune::icon(&icons::CHECK, 15.0).color(kit.c.success.fg))
-            .child(medium(kit, "Active").color(kit.c.success.fg))
+            .child(astryx::active_badge(kit, "Active"))
             .transition(enter_only(
                 Transition::scale(0.94).combined(Transition::opacity()),
             ))
