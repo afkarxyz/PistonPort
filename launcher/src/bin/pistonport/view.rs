@@ -530,48 +530,7 @@ fn garage(app: &App, kit: &Kit) -> El {
                 .transition(Transition::opacity())
                 .motion(Spring::new(0.65, 0.0)),
         );
-    let play_btn = if app.playing {
-        let label = if app.stopping { "Stopping…" } else { "Stop" };
-        astryx::hero_button(
-            kit,
-            "stop",
-            label,
-            &icons::STOP,
-            astryx::Variant::Destructive,
-            false,
-            (!app.stopping).then(|| {
-                let f: Box<dyn Fn(&mut App, &mut rune::Tx) + 'static> =
-                    Box::new(|app: &mut App, tx| app.update(Message::StopGame, tx));
-                f
-            }),
-        )
-    } else {
-        astryx::hero_button(
-            kit,
-            "play",
-            "Play",
-            &icons::PLAY,
-            astryx::Variant::Primary,
-            app.busy,
-            (!app.busy).then(|| {
-                let f: Box<dyn Fn(&mut App, &mut rune::Tx) + 'static> =
-                    Box::new(|app: &mut App, tx| app.update(Message::Play, tx));
-                f
-            }),
-        )
-    };
-    let overlay = col()
-        .key("garage-play-overlay")
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .justify_center()
-        .items_end()
-        .pr(44.0)
-        .transition(Transition::opacity())
-        .motion(Spring::new(0.35, 0.0))
-        .child(play_btn);
-    page.child(stage).child(overlay)
+    page.child(stage)
 }
 
 fn footer(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
@@ -604,32 +563,60 @@ fn footer(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
                 app.settings.mode
             ),
         ));
-    let frame = frame.child(status);
-    if app.page != Page::Trophies {
-        return frame;
+    let mut frame = frame.child(status);
+    if app.page == Page::Trophies {
+        let slot = selection(
+            "save-slot",
+            "Save Slot",
+            &app.selected.label,
+            app.slots
+                .iter()
+                .map(|slot| (slot.clone(), slot.label.clone()))
+                .collect(),
+            240.0,
+            Placement::TopEnd,
+            app,
+            kit,
+            overlays,
+            Message::SelectSlot,
+        );
+        frame = frame.child(
+            row()
+                .center_y()
+                .gap(10.0)
+                .child(muted(kit, "Save Slot"))
+                .child(slot),
+        );
     }
-    let slot = selection(
-        "save-slot",
-        "Save Slot",
-        &app.selected.label,
-        app.slots
-            .iter()
-            .map(|slot| (slot.clone(), slot.label.clone()))
-            .collect(),
-        240.0,
-        Placement::TopEnd,
-        app,
-        kit,
-        overlays,
-        Message::SelectSlot,
-    );
-    frame.child(
-        row()
-            .center_y()
-            .gap(10.0)
-            .child(muted(kit, "Save Slot"))
-            .child(slot),
-    )
+    if app.playing {
+        let label = if app.stopping { "Stopping…" } else { "Stop" };
+        let stop_btn = astryx::button(
+            kit,
+            "stop",
+            label,
+            Some(&icons::STOP),
+            astryx::Variant::Destructive,
+            astryx::Size::Regular,
+            false,
+            (!app.stopping).then(|| {
+                let f: Box<dyn Fn(&mut App, &mut rune::Tx) + 'static> =
+                    Box::new(|app: &mut App, tx| app.update(Message::StopGame, tx));
+                f
+            }),
+        );
+        frame = frame.child(stop_btn);
+    } else {
+        let play_btn = action(
+            kit,
+            "play",
+            "Play",
+            &icons::PLAY,
+            (!app.busy).then_some(Message::Play),
+            ButtonVariant::Contrast,
+        );
+        frame = frame.child(play_btn);
+    }
+    frame
 }
 
 fn selection<T: Clone + 'static>(

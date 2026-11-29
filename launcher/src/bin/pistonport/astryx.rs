@@ -5,7 +5,7 @@
 
 use std::ops::Deref;
 
-use rune::{Color, El, Icon, ScrollFade, ScrollSpec, TextStyle, Tx, col, icon, row, text};
+use rune::{Color, El, Icon, ScrollFade, ScrollSpec, TextStyle, Tx, col, row, text};
 use rune_kit::{
     Button, ButtonVariant, BySize, ControlSize, Divider, IconButton, IconButtonVariant, Kit,
     Loader, ScrollBar, Select, SelectAppearance, State, StateColors, Switch, SwitchLook,
@@ -219,59 +219,6 @@ pub fn button<S: 'static>(
             .fill(theme.danger_solid)
             .hover(theme.danger_hover)
             .press(theme.danger_press)
-    } else {
-        built
-    }
-}
-
-/// Large hero Astryx button (primary white, secondary neutral, or destructive) with enlarged size and text.
-pub fn hero_button<S: 'static>(
-    theme: &Theme,
-    key: impl Into<String>,
-    label: impl Into<String>,
-    glyph: &'static Icon,
-    variant: Variant,
-    disabled: bool,
-    on_press: Option<Box<dyn Fn(&mut S, &mut Tx) + 'static>>,
-) -> El {
-    let label_str = label.into();
-    let display_label = label_str.clone();
-    let (rk_variant, ink_color) = match variant {
-        Variant::Primary => (ButtonVariant::Contrast, theme.kit.c.text_contrast),
-        Variant::Destructive => (ButtonVariant::Danger, theme.kit.c.text_base),
-        _ => (ButtonVariant::Neutral, theme.kit.c.text_base),
-    };
-    let mut btn = Button::new(label_str)
-        .variant(rk_variant)
-        .control_size(ControlSize::ExtraLarge)
-        .state(if disabled { State::Disabled } else { State::Rest })
-        .label_with(move |_font, _ink| {
-            row()
-                .gap(10.0)
-                .center_y()
-                .child(icon(glyph, 20.0).color(ink_color))
-                .child(
-                    text(display_label)
-                        .font(TextStyle::new(18.0, 600.0))
-                        .color(ink_color),
-                )
-        });
-    if let Some(cb) = on_press {
-        btn = btn.on_press_tx(move |app: &mut S, tx| cb(app, tx));
-    }
-    let built = btn
-        .build(&theme.kit)
-        .key(key.into())
-        .w(204.0)
-        .h(54.0)
-        .radius(theme.kit.radius.lg);
-    if variant == Variant::Destructive && !disabled {
-        built
-            .fill(theme.danger_solid)
-            .hover(theme.danger_hover)
-            .press(theme.danger_press)
-    } else if variant == Variant::Secondary {
-        built.border(1.0, theme.kit.c.border_strong)
     } else {
         built
     }
