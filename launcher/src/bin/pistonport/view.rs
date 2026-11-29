@@ -130,6 +130,15 @@ fn medium(kit: &Kit, value: &str) -> El {
     text(value).font(kit.ty.ui_medium).color(kit.c.text_base)
 }
 
+fn section_header(kit: &Kit, title: &str) -> El {
+    col()
+        .w_full()
+        .gap(6.0)
+        .pb(4.0)
+        .child(medium(kit, title))
+        .child(astryx::divider(kit))
+}
+
 fn art(image: Option<&Image>, width: f32, height: f32) -> El {
     let area = el().size(width, height);
     if let Some(image) = image {
@@ -889,7 +898,7 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
                 .grow(1.0)
                 .min_w(0.0)
                 .gap(6.0)
-                .child(medium(kit, "Display"))
+                .child(section_header(kit, "Display"))
                 .child(setting_row(kit, "Display Mode", mode))
                 .child(setting_row(kit, "Render Resolution", size))
                 .child(setting_row(kit, "Frame Rate Limit", rate))
@@ -909,7 +918,7 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
                 .grow(1.0)
                 .min_w(0.0)
                 .gap(6.0)
-                .child(medium(kit, "Rendering Quality"))
+                .child(section_header(kit, "Rendering Quality"))
                 .child(setting_row(kit, "Shadow Resolution", shadow))
                 .child(setting_row(kit, "Anisotropic Filtering", anisotropy))
                 .child(setting_row(
@@ -951,9 +960,8 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
             col()
                 .key("settings-graphics-content")
                 .w_full()
-                .gap(14.0)
+                .gap(16.0)
                 .child(presets.key("presets-card"))
-                .child(astryx::divider(kit).key("graphics-presets-divider"))
                 .child(
                     row()
                         .key("graphics-columns")
@@ -1034,7 +1042,7 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
                 .grow(1.0)
                 .min_w(0.0)
                 .gap(6.0)
-                .child(medium(kit, "Upscaling & Shaders"))
+                .child(section_header(kit, "Upscaling & Shaders"))
                 .child(setting_row(
                     kit,
                     "FSR 1 Upscaling",
@@ -1076,7 +1084,7 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
                 .grow(1.0)
                 .min_w(0.0)
                 .gap(6.0)
-                .child(medium(kit, "Hardware & Compatibility"))
+                .child(section_header(kit, "Hardware & Compatibility"))
                 .child(setting_row(kit, "GPU Adapter", gpu))
                 .child(setting_row(kit, "Monitor", monitor))
                 .child(setting_row(kit, "GPU Compatibility", compat));
@@ -1131,7 +1139,7 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
                 .grow(1.0)
                 .min_w(0.0)
                 .gap(6.0)
-                .child(medium(kit, "Camera & HUD"))
+                .child(section_header(kit, "Camera & HUD"))
                 .child(setting_row(kit, "Camera FOV", fov))
                 .child(setting_row(
                     kit,
@@ -1175,7 +1183,7 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
                 .grow(1.0)
                 .min_w(0.0)
                 .gap(6.0)
-                .child(medium(kit, "Controller & Audio"))
+                .child(section_header(kit, "Controller & Audio"))
                 .child(setting_row(kit, "Controller Vibration", vibration))
                 .child(setting_row(kit, "Master Volume", volume));
             row()
@@ -1381,11 +1389,8 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
                 .w_full()
                 .gap(12.0)
                 .child(source_card.key("source-card"))
-                .child(astryx::divider(kit).key("system-divider-1"))
                 .child(update_card.key("update-card"))
-                .child(astryx::divider(kit).key("system-divider-2"))
                 .child(diag_card.key("diag-card"))
-                .child(astryx::divider(kit).key("system-divider-3"))
                 .child(support_card.key("support-card"))
         }
     };
@@ -1416,7 +1421,6 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
         ));
     page_frame(kit, "settings-page", "Settings", header_actions)
         .child(tab_bar)
-        .child(astryx::divider(kit).key("settings-tab-divider"))
         .child(
             scroll(kit, scroll_key, content.pb(12.0)).transition(enter_only(
                 Transition::offset(0.0, 8.0).combined(Transition::opacity()),
