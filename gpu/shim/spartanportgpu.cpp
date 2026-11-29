@@ -202,7 +202,7 @@ extern "C" void __gcov_reset(void);
 // intervals.
 static void StartProfileWriter() {
     std::thread([] {
-        Common::SetCurrentThreadName("spartanport:pgo");
+        Common::SetCurrentThreadName("pistonport:pgo");
         for (;;) {
             std::this_thread::sleep_for(std::chrono::seconds(30));
             __gcov_dump();
@@ -245,7 +245,7 @@ extern "C" int spartanportgpu_init(const SpartanGpuConfig* config) {
     const std::string title = "Cars 3: Driven to Win";
     const s32 width = config->width, height = config->height;
     g_window_thread = std::thread([title, width, height] {
-        Common::SetCurrentThreadName("spartanport:window");
+        Common::SetCurrentThreadName("pistonport:window");
         auto* window = new Frontend::WindowSDL(width, height, title.c_str());
         {
             std::scoped_lock lock{g_window_mutex};
@@ -320,7 +320,7 @@ void KernelSignalRequest() {
 }
 
 static void KernelServiceThread(std::stop_token stoken) {
-    Common::SetCurrentThreadName("spartanport:kernel_service");
+    Common::SetCurrentThreadName("pistonport:kernel_service");
     while (!stoken.stop_requested()) {
         {
             std::unique_lock lock{m_asio_req};

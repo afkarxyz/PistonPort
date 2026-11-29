@@ -189,7 +189,7 @@ private:
     }
 
     void Loop(unsigned index) {
-        Common::SetCurrentThreadName(("spartanport:Copy" + std::to_string(index)).c_str());
+        Common::SetCurrentThreadName(("pistonport:Copy" + std::to_string(index)).c_str());
         u64 seen = 0;
         std::unique_lock lk{mutex};
         while (true) {

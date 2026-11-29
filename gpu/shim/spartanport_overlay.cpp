@@ -700,7 +700,7 @@ void ImageTab() {
     }
     if (SpartanSettings::IsTaa(s.upscaler)) {
         const bool xess = s.upscaler == SpartanSettings::UpscalerXess;
-        Separator(xess ? "XeSS (God of War III)" : "TAA look (God of War III)");
+        Separator(xess ? "XeSS (Cars 3)" : "TAA look (Cars 3)");
         if (xess) {
             if (BeginRows("##xess_look")) {
                 if (const char* problem = s.xess_problem) InfoRow("XeSS status", problem);
@@ -743,7 +743,7 @@ void ImageTab() {
         }
     }
     if (s.upscaler == SpartanSettings::UpscalerFsr3Ui) {
-        Separator("FSR 3.1 look (God of War III)");
+        Separator("FSR 3.1 look (Cars 3)");
         if (BeginRows("##fsr_look")) {
             SliderRow("Texture detail", s.fsr_lod, 0, 150, "%d%%",
                       "Sharper textures (a negative mip bias, in percent of one level) on top of FSR's own: "
@@ -1123,7 +1123,7 @@ void Menu() {
     // and a close button on the right, a red rule under them.
     static const std::string title = [] {
         const std::string_view name = Common::ElfInfo::Instance().Title();
-        return std::string(name.empty() ? "SpartanPort" : name);
+        return std::string(name.empty() ? "PistonPort" : name);
     }();
     if (title_font) ImGui::PushFont(title_font, kTitleSize);
     ImGui::TextColored(Ink::Text, "%s", title.c_str());

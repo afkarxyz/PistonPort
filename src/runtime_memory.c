@@ -399,7 +399,7 @@ static int pool_create(void) {
         fflush(stderr);
         exit(21);
     }
-    if (pool_fd<0) pool_fd=memfd_create("spartanport-guest-memory", MFD_CLOEXEC);
+    if (pool_fd<0) pool_fd=memfd_create("pistonport-guest-memory", MFD_CLOEXEC);
     if (pool_fd<0 || ftruncate(pool_fd,(off_t)(POOL_SIZE+FLEX_SPAN))) { pool_step="create"; pool_error=(unsigned long)errno; return -1; }
     void *view=mmap(NULL,POOL_SIZE+FLEX_SPAN,PROT_READ|PROT_WRITE,MAP_SHARED|MAP_NORESERVE,pool_fd,0);
     if (view==MAP_FAILED) { pool_step="map"; pool_error=(unsigned long)errno; return -1; }

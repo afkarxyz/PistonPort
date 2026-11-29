@@ -122,7 +122,7 @@ public:
     }
 
     void Run() {
-        SetThreadDescription(GetCurrentThread(), L"spartanport:CpuSampler");
+        SetThreadDescription(GetCurrentThread(), L"pistonport:CpuSampler");
         const char* hz_env = std::getenv("SPARTAN_CPU_SAMPLER_HZ");
         const int hz = std::clamp(hz_env ? std::atoi(hz_env) : 250, 10, 4000);
         const auto period = std::chrono::nanoseconds(1'000'000'000 / hz);

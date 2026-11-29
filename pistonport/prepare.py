@@ -1,4 +1,4 @@
-"""Prepare the CUSA07027 SpartanPort image from an existing local game dump."""
+"""Prepare the CUSA07027 PistonPort image from an existing local game dump."""
 
 import argparse
 import hashlib
@@ -181,10 +181,10 @@ def required_dmem_mb(resolution="native", shadow_resolution=2048):
 def _probe_image_offset(data):
     header = struct.Struct("<8s6Q")
     if len(data) < 104:
-        raise ValueError("Truncated SpartanPort image")
+        raise ValueError("Truncated PistonPort image")
     magic, size, _entry, ns, nr, ni, _flags = header.unpack_from(data)
     if magic != b"G3PROBE5":
-        raise ValueError("Unsupported SpartanPort image version")
+        raise ValueError("Unsupported PistonPort image version")
     nmods = struct.unpack_from("<Q", data, 96)[0]
     binding_start = 104 + 56 * nmods
     if binding_start + 8 > len(data):
@@ -474,7 +474,7 @@ def prepare(game, reference, llvm, out, shad, prebuilt=None):
     header = struct.Struct("<8s6Q")
     magic, size, entry, ns, nr, ni, flags = header.unpack_from(original)
     if magic != b"G3PROBE5":
-        raise ValueError("Unsupported SpartanPort image version")
+        raise ValueError("Unsupported PistonPort image version")
     nmods = struct.unpack_from("<Q", original, 96)[0]
     binding_start = 104 + 56 * nmods
     nb = struct.unpack_from("<Q", original, binding_start)[0]
