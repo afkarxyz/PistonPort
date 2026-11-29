@@ -362,7 +362,7 @@ pub fn v_divider(theme: &Theme) -> El {
         .fill(theme.kit.c.border_muted)
 }
 
-/// Astryx-styled status badge (`Success` pill).
+/// Astryx-styled status badge (`Success` full pill).
 pub fn active_badge(theme: &Theme, label: &str) -> El {
     let c = &theme.kit.c;
     row()
@@ -370,8 +370,8 @@ pub fn active_badge(theme: &Theme, label: &str) -> El {
         .label(label.to_owned())
         .center()
         .h(22.0)
-        .px(8.0)
-        .radius(theme.kit.radius.xs)
+        .px(10.0)
+        .radius(11.0)
         .fill(c.success.bg)
         .border(1.0, c.success.border)
         .child(
