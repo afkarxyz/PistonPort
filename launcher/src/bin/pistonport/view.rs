@@ -559,7 +559,7 @@ fn garage(app: &App, kit: &Kit) -> El {
             "play",
             "Play",
             &icons::PLAY,
-            astryx::Variant::Secondary,
+            astryx::Variant::Primary,
             app.busy,
             (!app.busy).then(|| {
                 let f: Box<dyn Fn(&mut App, &mut rune::Tx) + 'static> =

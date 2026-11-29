@@ -169,7 +169,7 @@ pub fn button<S: 'static>(
     }
 }
 
-/// Large hero Astryx button (default neutral or destructive) with enlarged button, icon, and text.
+/// Large hero Astryx button (primary white, secondary neutral, or destructive) with enlarged size and text.
 pub fn hero_button<S: 'static>(
     theme: &Theme,
     key: impl Into<String>,
@@ -181,11 +181,11 @@ pub fn hero_button<S: 'static>(
 ) -> El {
     let label_str = label.into();
     let display_label = label_str.clone();
-    let rk_variant = match variant {
-        Variant::Destructive => ButtonVariant::Danger,
-        _ => ButtonVariant::Neutral,
+    let (rk_variant, ink_color) = match variant {
+        Variant::Primary => (ButtonVariant::Contrast, theme.kit.c.text_contrast),
+        Variant::Destructive => (ButtonVariant::Danger, theme.kit.c.text_base),
+        _ => (ButtonVariant::Neutral, theme.kit.c.text_base),
     };
-    let ink_color = theme.kit.c.text_base;
     let mut btn = Button::new(label_str)
         .variant(rk_variant)
         .control_size(ControlSize::ExtraLarge)
@@ -215,8 +215,10 @@ pub fn hero_button<S: 'static>(
             .fill(theme.danger_solid)
             .hover(theme.danger_hover)
             .press(theme.danger_press)
-    } else {
+    } else if variant == Variant::Secondary {
         built.border(1.0, theme.kit.c.border_strong)
+    } else {
+        built
     }
 }
 
