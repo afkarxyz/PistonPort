@@ -1,16 +1,19 @@
 use std::sync::Arc;
 
-use astryx_gpui::{
-    Badge, Button, ButtonStyle, Divider, Dropdown, Icon, LucideIcon, OverlayHost, Spinner,
-    SpinnerSize, Switch, TextInput, Theme, Tone, Tooltip, scroll_area,
+use rune::{
+    Align, Cx, Edge, El, Icon, Image, ImageCache, ScrollFade, ScrollSpec, Spring, SpringPair,
+    SurfaceFit, TextStyle, Transition, col, el, row, text,
 };
-use gpui::{prelude::*, *};
+use rune_kit::{
+    Kit, Loader, Placement, ScrollBar, Select, SelectAppearance, Switch, TextInput, ToastRegion,
+};
 
+use crate::icons;
 use crate::profile::{
     ANISOTROPIES, COMPAT_MODES, FOV_SCALES, MODES, Preset, RATES, SHADOW_SIZES, SIZES, Slot,
 };
 use crate::trophy_data::{Tier, tier_color};
-use crate::{DEFAULT_PAD, Launcher, Page, Picker, SettingsTab};
+use crate::{App, DEFAULT_PAD, Message, Page, Picker, SettingsTab, ToastNotice};
 
 const ICON: &[u8] = include_bytes!("../../../../pistonport/launcher/pistonport.png");
 const DUALSHOCK_STICK: &[u8] =
@@ -64,7 +67,6 @@ const XBOX_ART: [&[u8]; 15] = [
     pad_art!("xbox", "xbox_dpad_left"),
     pad_art!("xbox", "xbox_dpad_right"),
 ];
-
 const XBOX_LABELS: [&str; 15] = [
     "RT",
     "LT",
@@ -83,135 +85,270 @@ const XBOX_LABELS: [&str; 15] = [
     "D-Pad Right",
 ];
 
-fn png_image(bytes: &'static [u8]) -> Arc<Image> {
-    Arc::new(Image::from_bytes(ImageFormat::Png, bytes.to_vec()))
-}
-
-pub(crate) struct Artwork {
-    pub(crate) cover: Option<Arc<Image>>,
-    icon: Arc<Image>,
-    dualshock_stick: Arc<Image>,
-    xbox_stick: Arc<Image>,
-    dualshock: [Arc<Image>; 15],
-    xbox: [Arc<Image>; 15],
+pub struct Artwork {
+    pub cache: Arc<ImageCache>,
+    pub cover: Option<Image>,
+    icon: Image,
+    dualshock_stick: Image,
+    xbox_stick: Image,
+    dualshock: [Image; 15],
+    xbox: [Image; 15],
 }
 
 impl Artwork {
-    pub(crate) fn load() -> Self {
+    pub fn load(cache: Arc<ImageCache>) -> Self {
         Self {
+            icon: cache.load(ICON),
+            dualshock_stick: cache.load(DUALSHOCK_STICK),
+            xbox_stick: cache.load(XBOX_STICK),
+            dualshock: DUALSHOCK_ART.map(|bytes| cache.load(bytes)),
+            xbox: XBOX_ART.map(|bytes| cache.load(bytes)),
             cover: None,
-            icon: png_image(ICON),
-            dualshock_stick: png_image(DUALSHOCK_STICK),
-            xbox_stick: png_image(XBOX_STICK),
-            dualshock: DUALSHOCK_ART.map(png_image),
-            xbox: XBOX_ART.map(png_image),
+            cache,
         }
     }
 }
 
-fn parse_hex_color(hex: &str, fallback: Hsla) -> Hsla {
-    let raw = hex.trim_start_matches('#');
-    u32::from_str_radix(raw, 16)
-        .ok()
-        .map(|val| rgb(val).into())
-        .unwrap_or(fallback)
+fn enter_only(transition: Transition) -> Transition {
+    transition.springs(SpringPair::new(Spring::new(0.2, 0.0), Spring::NONE))
 }
 
-fn body_text(t: Theme, value: impl Into<SharedString>) -> Div {
-    div()
-        .font_family(t.body_font())
-        .text_size(t.body_size())
-        .line_height(t.body_line())
-        .text_color(t.text)
-        .child(value.into())
+fn body(kit: &Kit, value: impl Into<String>) -> El {
+    text(value).font(kit.ty.ui).color(kit.c.text_base)
 }
 
-fn muted_text(t: Theme, value: impl Into<SharedString>) -> Div {
-    div()
-        .font_family(t.body_font())
-        .text_size(t.body_size())
-        .line_height(t.body_line())
-        .text_color(t.muted)
-        .child(value.into())
+fn muted(kit: &Kit, value: impl Into<String>) -> El {
+    text(value).font(kit.ty.ui).color(kit.c.text_muted)
 }
 
-fn medium_text(t: Theme, value: impl Into<SharedString>) -> Div {
-    div()
-        .font_family(t.body_font())
-        .text_size(t.body_size())
-        .line_height(t.body_line())
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(t.text)
-        .child(value.into())
+fn heading(kit: &Kit, value: &str) -> El {
+    text(value)
+        .font(rune::tok::type_::TITLE)
+        .color(kit.c.text_base)
 }
 
-fn heading_text(t: Theme, value: impl Into<SharedString>) -> Div {
-    div()
-        .font_family(t.heading_font())
-        .text_size(px(20.))
-        .line_height(px(26.))
-        .font_weight(FontWeight::BOLD)
-        .text_color(t.text)
-        .child(value.into())
+fn medium(kit: &Kit, value: &str) -> El {
+    text(value).font(kit.ty.ui_medium).color(kit.c.text_base)
 }
 
-fn art_box(image: Option<&Arc<Image>>, width: f32, height: f32) -> Div {
-    let container = div()
-        .flex_none()
-        .w(px(width))
-        .h(px(height))
-        .flex()
-        .items_center()
-        .justify_center();
+fn art(image: Option<&Image>, width: f32, height: f32) -> El {
+    let area = el().size(width, height);
     if let Some(image) = image {
-        container.child(
-            img(image.clone())
-                .w(px(width))
-                .h(px(height))
-                .object_fit(ObjectFit::Contain),
-        )
+        area.pixels_fit(image.pixels(), SurfaceFit::Fit)
     } else {
-        container
+        area
     }
 }
 
-pub(crate) fn render(
-    app: &mut Launcher,
-    _window: &mut Window,
-    cx: &mut Context<Launcher>,
-) -> impl IntoElement {
-    let t = Theme::get(cx);
-    let view = cx.entity();
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ButtonVariant {
+    Contrast,
+    Neutral,
+    GhostMuted,
+    Danger,
+}
 
-    let brand = div()
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .window_control_area(WindowControlArea::Drag)
-        .child(art_box(Some(&app.assets.icon), 30., 30.))
-        .child(
-            div()
-                .font_family(t.heading_font())
-                .text_size(px(18.))
-                .font_weight(FontWeight::BOLD)
-                .text_color(t.text)
-                .child("PistonPort"),
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ControlSize {
+    Regular,
+    Large,
+}
+
+fn piston_button(
+    kit: &Kit,
+    key: impl Into<String>,
+    label: impl Into<String>,
+    glyph: Option<&'static Icon>,
+    variant: ButtonVariant,
+    size: ControlSize,
+    disabled: bool,
+    on_press: Option<Box<dyn Fn(&mut App, &mut rune::Tx) + 'static>>,
+) -> El {
+    let label_str: String = label.into();
+    let (h, px, gap, icon_sz, font) = match size {
+        ControlSize::Regular => (28.0, 11.0, 6.0, 14.0, TextStyle::new(13.0, 550.0)),
+        ControlSize::Large => (34.0, 13.0, 7.0, 15.0, TextStyle::new(13.5, 580.0)),
+    };
+    let (bg, bg_hover, bg_press, fg, border) = match variant {
+        ButtonVariant::Contrast => (
+            rune::color::hex("#f3f4f6").unwrap_or(rune::Color::WHITE),
+            rune::Color::WHITE,
+            rune::color::hex("#d8dce3").unwrap_or(rune::Color::WHITE),
+            rune::color::hex("#111318").unwrap_or(rune::Color::BLACK),
+            None,
+        ),
+        ButtonVariant::Neutral => (
+            rune::color::hex("#262932").unwrap_or(kit.c.bg_button_neutral),
+            rune::color::hex("#323642").unwrap_or(kit.c.bg_button_neutral),
+            rune::color::hex("#1e2128").unwrap_or(kit.c.bg_button_neutral),
+            rune::color::hex("#f1f3f5").unwrap_or(kit.c.text_base),
+            Some(rune::Color::WHITE.alpha(0.08)),
+        ),
+        ButtonVariant::GhostMuted => (
+            rune::Color::TRANSPARENT,
+            rune::Color::WHITE.alpha(0.07),
+            rune::Color::WHITE.alpha(0.12),
+            rune::color::hex("#9ea4b2").unwrap_or(kit.c.text_muted),
+            None,
+        ),
+        ButtonVariant::Danger => (
+            rune::color::hex("#d92d20").unwrap_or(kit.c.danger.fg),
+            rune::color::hex("#b42318").unwrap_or(kit.c.danger.fg),
+            rune::color::hex("#912018").unwrap_or(kit.c.danger.fg),
+            rune::Color::WHITE,
+            None,
+        ),
+    };
+    let mut btn = row()
+        .key(key.into())
+        .role("button")
+        .label(label_str.clone())
+        .h(h)
+        .px(px)
+        .gap(gap)
+        .center()
+        .radius(8.0)
+        .fill(bg);
+    if let Some(bc) = border {
+        btn = btn.border(1.0, bc);
+    }
+    if let Some(ic) = glyph {
+        btn = btn.child(rune::icon(ic, icon_sz).color(fg));
+    }
+    btn = btn.child(text(label_str).font(font).color(fg));
+    if disabled {
+        btn.opacity(0.45).focusable(false)
+    } else {
+        btn = btn.hover(bg_hover).press(bg_press).focusable(true);
+        if let Some(cb) = on_press {
+            btn = btn.on_press_tx(move |app: &mut App, tx| cb(app, tx));
+        }
+        btn
+    }
+}
+
+fn piston_icon_button(
+    kit: &Kit,
+    key: impl Into<String>,
+    label: impl Into<String>,
+    glyph: &'static Icon,
+    neutral: bool,
+    danger_hover: bool,
+    size: ControlSize,
+    on_press: impl Fn(&mut App, &mut rune::Tx) + 'static,
+) -> El {
+    let (dim, icon_sz) = match size {
+        ControlSize::Regular => (26.0, 14.0),
+        ControlSize::Large => (34.0, 16.0),
+    };
+    let (bg, bg_hover, bg_press, fg, border) = if neutral {
+        (
+            rune::color::hex("#262932").unwrap_or(kit.c.bg_button_neutral),
+            if danger_hover {
+                rune::color::hex("#d92d20").unwrap_or(kit.c.danger.fg)
+            } else {
+                rune::color::hex("#323642").unwrap_or(kit.c.bg_button_neutral)
+            },
+            if danger_hover {
+                rune::color::hex("#b42318").unwrap_or(kit.c.danger.fg)
+            } else {
+                rune::color::hex("#1e2128").unwrap_or(kit.c.bg_button_neutral)
+            },
+            rune::color::hex("#f1f3f5").unwrap_or(kit.c.text_base),
+            Some(rune::Color::WHITE.alpha(0.08)),
         )
-        .child(muted_text(t, concat!("v", env!("CARGO_PKG_VERSION"))));
+    } else {
+        (
+            rune::Color::TRANSPARENT,
+            rune::Color::WHITE.alpha(0.08),
+            rune::Color::WHITE.alpha(0.14),
+            rune::color::hex("#9ea4b2").unwrap_or(kit.c.text_muted),
+            None,
+        )
+    };
+    let mut btn = el()
+        .key(key.into())
+        .role("button")
+        .label(label.into())
+        .size(dim, dim)
+        .center()
+        .radius(8.0)
+        .fill(bg)
+        .hover(bg_hover)
+        .press(bg_press)
+        .focusable(true)
+        .child(rune::icon(glyph, icon_sz).color(fg))
+        .on_press_tx(on_press);
+    if let Some(bc) = border {
+        btn = btn.border(1.0, bc);
+    }
+    btn
+}
 
-    let mut header = div()
-        .id("header")
-        .flex_none()
-        .h(px(52.))
-        .px(px(18.))
-        .gap(px(8.))
-        .bg(t.sidebar)
-        .border_b_1()
-        .border_color(t.border)
-        .flex()
-        .items_center()
+fn action(
+    kit: &Kit,
+    key: &str,
+    label: &str,
+    glyph: &'static Icon,
+    message: Option<Message>,
+    variant: ButtonVariant,
+) -> El {
+    let disabled = message.is_none();
+    let cb: Option<Box<dyn Fn(&mut App, &mut rune::Tx) + 'static>> = message.map(|m| {
+        let f: Box<dyn Fn(&mut App, &mut rune::Tx) + 'static> =
+            Box::new(move |app: &mut App, tx| app.update(m.clone(), tx));
+        f
+    });
+    piston_button(kit, key, label, Some(glyph), variant, ControlSize::Large, disabled, cb)
+}
+
+fn caption(kit: &Kit, key: &str, label: &str, glyph: &'static Icon, message: Message) -> El {
+    let danger = matches!(message, Message::Close);
+    let muted_icon = matches!(message, Message::OpenCoffee);
+    piston_icon_button(
+        kit,
+        key,
+        label,
+        glyph,
+        !muted_icon,
+        danger,
+        ControlSize::Large,
+        move |app: &mut App, tx| app.update(message.clone(), tx),
+    )
+}
+
+pub fn view(app: &App, _: &mut Cx<App>) -> El {
+    let mut kit = Kit::neutral(true);
+    // Give neutral buttons and dropdown triggers a smooth elevated fill without harsh borders.
+    kit.c.bg_button_neutral = rune::color::hex("#2a2d34").unwrap_or(kit.c.bg_button_neutral);
+    kit.c.hover = rune::Color::WHITE.alpha(0.08);
+    kit.c.pressed = rune::Color::WHITE.alpha(0.14);
+    kit.elevation.button_neutral = Vec::new();
+    kit.glyph.chevron_down = &icons::CHEVRON_DOWN;
+    kit.glyph.chevron_up = &icons::CHEVRON_UP;
+    kit.glyph.check_small = &icons::CHECK;
+    kit.glyph.close = &icons::CLOSE;
+    let mut overlays = Vec::new();
+    let assets = app.assets.as_ref();
+    let brand = row()
+        .gap(8.0)
+        .center_y()
+        .window_drag()
+        .child(art(assets.map(|a| &a.icon), 30.0, 30.0))
+        .child(
+            text("PistonPort")
+                .font(TextStyle::new(18.0, 650.0))
+                .color(kit.c.text_base),
+        )
+        .child(muted(&kit, concat!("v", env!("CARGO_PKG_VERSION"))));
+    let mut header = row()
+        .key("header")
+        .h(52.0)
+        .px(18.0)
+        .gap(8.0)
+        .fill(kit.c.layer_01)
+        .center_y()
         .child(brand);
-
     if let Some(Ok(update)) = &app.update_info
         && update.available
     {
@@ -222,167 +359,221 @@ pub(crate) fn render(
         } else {
             format!("Update {}", update.tag)
         };
-        let v = view.clone();
-        header = header.child(
-            Button::new("header-update-pill", pill_label)
-                .icon(LucideIcon::Upload)
-                .style(ButtonStyle::Primary)
-                .disabled(app.installing_update)
-                .on_click(move |_, _, cx| {
-                    let asset_url = asset_url.clone();
-                    let url = url.clone();
-                    v.update(cx, |app, cx| {
-                        if app.page == Page::Settings && app.settings_tab == SettingsTab::System {
-                            app.install_update(asset_url, url, cx);
-                        } else {
-                            app.page = Page::Settings;
-                            app.settings_tab = SettingsTab::System;
-                            cx.notify();
-                        }
-                    });
-                }),
-        );
+        let pill = piston_button(
+            &kit,
+            "header-update-pill",
+            pill_label,
+            Some(&icons::UPLOAD),
+            ButtonVariant::Contrast,
+            ControlSize::Regular,
+            app.installing_update,
+            Some(Box::new(move |app: &mut App, tx| {
+                if app.page == Page::Settings && app.settings_tab == SettingsTab::System {
+                    app.update(Message::InstallUpdate(asset_url.clone(), url.clone()), tx);
+                } else {
+                    app.page = Page::Settings;
+                    app.settings_tab = SettingsTab::System;
+                    app.menu = None;
+                }
+            })),
+        )
+        .transition(Transition::scale(0.92).combined(Transition::opacity()));
+        header = header.child(pill);
     }
-
-    header = header.child(
-        div()
-            .flex_1()
-            .h_full()
-            .window_control_area(WindowControlArea::Drag),
-    );
-
+    header = header.child(el().grow(1.0).h_full().window_drag());
     if app.page != Page::Welcome {
         let tabs = [
-            ("Garage", "nav-garage", LucideIcon::Flag, Page::Garage),
-            (
-                "Settings",
-                "nav-settings",
-                LucideIcon::SlidersHorizontal,
-                Page::Settings,
-            ),
-            (
-                "Controls",
-                "nav-controls",
-                LucideIcon::Gamepad2,
-                Page::Controls,
-            ),
-            ("Saves", "nav-saves", LucideIcon::Save, Page::Saves),
-            ("Trophies", "nav-trophies", LucideIcon::Trophy, Page::Trophies),
+            ("Garage", "garage", &icons::FLAG, Page::Garage),
+            ("Settings", "settings", &icons::SETTINGS, Page::Settings),
+            ("Controls", "controls", &icons::GAMEPAD, Page::Controls),
+            ("Saves", "saves", &icons::SAVE, Page::Saves),
+            ("Trophies", "trophies", &icons::TROPHY, Page::Trophies),
         ];
-        let nav = div()
-            .id("navigation")
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .children(tabs.into_iter().map(|(label, id, icon, page)| {
-                let style = if app.page == page {
-                    ButtonStyle::Secondary
+        let nav = row()
+            .key("navigation")
+            .gap(4.0)
+            .children(tabs.into_iter().map(|(label, key, glyph, page)| {
+                let variant = if app.page == page {
+                    ButtonVariant::Neutral
                 } else {
-                    ButtonStyle::Ghost
+                    ButtonVariant::GhostMuted
                 };
-                let v = view.clone();
-                Button::new(id, label)
-                    .icon(icon)
-                    .style(style)
-                    .on_click(move |_, _, cx| {
-                        v.update(cx, |app, cx| app.set_page(page, cx));
-                    })
+                action(&kit, key, label, glyph, Some(Message::Page(page)), variant)
             }));
-        header = header.child(nav).child(
-            div()
-                .flex_1()
-                .h_full()
-                .window_control_area(WindowControlArea::Drag),
-        );
+        header = header
+            .child(nav)
+            .child(el().grow(1.0).h_full().window_drag());
     }
-
-    let v_coffee = view.clone();
     header = header
         .child(
-            Button::icon_only("buy-coffee", "Buy Me a Coffee", LucideIcon::Coffee)
-                .style(ButtonStyle::Ghost)
-                .tooltip(Tooltip::new("Buy Me a Coffee"))
-                .on_click(move |_, _, cx| {
-                    v_coffee.update(cx, |app, cx| app.open_coffee(cx));
-                }),
+            caption(
+                &kit,
+                "buy-coffee",
+                "Buy Me a Coffee",
+                &icons::COFFEE,
+                Message::OpenCoffee,
+            )
+            .help("Buy Me a Coffee"),
         )
-        .child(
-            Button::icon_only("minimize", "Minimize", LucideIcon::Minus)
-                .style(ButtonStyle::Secondary)
-                .on_click(|_, window, _| window.minimize_window()),
-        )
-        .child(
-            Button::icon_only("close", "Close", LucideIcon::X)
-                .style(ButtonStyle::Destructive)
-                .on_click(|_, window, _| window.remove_window()),
-        );
-
-    let page_body: AnyElement = match app.page {
-        Page::Welcome => welcome(app, t, &view).into_any_element(),
-        Page::Garage => garage(app, t, &view).into_any_element(),
-        Page::Saves => saves(app, t, &view).into_any_element(),
-        Page::Settings => settings(app, t, &view, cx).into_any_element(),
-        Page::Controls => controls(app, t, &view).into_any_element(),
-        Page::Trophies => trophies(app, t).into_any_element(),
+        .child(caption(
+            &kit,
+            "minimize",
+            "Minimize",
+            &icons::MINUS,
+            Message::Minimize,
+        ))
+        .child(caption(
+            &kit,
+            "close",
+            "Close",
+            &icons::CLOSE,
+            Message::Close,
+        ));
+    let page = match app.page {
+        Page::Welcome => welcome(app, &kit),
+        Page::Garage => garage(app, &kit),
+        Page::Saves => saves(app, &kit),
+        Page::Settings => settings(app, &kit, &mut overlays),
+        Page::Controls => controls(app, &kit, &mut overlays),
+        Page::Trophies => trophies(app, &kit),
     };
-
-    let mut shell = div()
-        .id("shell")
-        .size_full()
-        .flex()
-        .flex_col()
-        .bg(t.background)
-        .font_family(t.body_font())
-        .text_color(t.text)
-        .track_focus(&app.focus)
+    let mut shell = col()
+        .key("shell")
+        .w_full()
+        .h_full()
+        .fill(kit.c.bg_base)
+        .items_stretch()
         .child(header)
-        .child(page_body);
-
+        .child(page);
     if app.page != Page::Welcome {
-        shell = shell.child(footer(app, t, &view));
+        shell = shell.child(footer(app, &kit, &mut overlays));
     }
-
-    OverlayHost::mount(&app.overlays, shell)
+    if let Some(notice) = &app.toast {
+        overlays.push(ToastRegion::new().toast(toast_card(app, &kit, notice)).build(&kit));
+    }
+    rune_kit::root(shell, overlays)
 }
 
-fn source_actions(app: &Launcher, view: &Entity<Launcher>) -> Div {
-    let v_pkg = view.clone();
-    let v_dir = view.clone();
-    div()
-        .flex()
-        .items_center()
-        .gap(px(8.))
+fn toast_card(app: &App, kit: &Kit, notice: &ToastNotice) -> El {
+    let c = &kit.c;
+    let id = notice.id;
+    let lead = if notice.error {
+        rune::icon(&icons::ALERT, 16.0).color(c.danger.fg)
+    } else {
+        rune::icon(&icons::CHECK, 16.0).color(c.success.fg)
+    };
+    let mut content = col()
+        .key("content")
+        .shrink()
+        .min_w(0.0)
+        .max_w(276.0)
+        .gap(4.0)
+        .a11y_hidden()
         .child(
-            Button::new("pick-pkg", "Choose PKG…")
-                .icon(LucideIcon::Package)
-                .style(ButtonStyle::Primary)
-                .disabled(app.busy)
-                .on_click(move |_, _, cx| {
-                    v_pkg.update(cx, |app, cx| app.choose(Picker::Package, cx));
-                }),
-        )
-        .child(
-            Button::new("pick-folder", "Choose Folder…")
-                .icon(LucideIcon::FolderOpen)
-                .style(ButtonStyle::Secondary)
-                .disabled(app.busy)
-                .on_click(move |_, _, cx| {
-                    v_dir.update(cx, |app, cx| app.choose(Picker::Folder, cx));
-                }),
-        )
+            text(notice.title.clone())
+                .key("title")
+                .font(TextStyle {
+                    line_height: 20.0,
+                    ..kit.ty.ui_medium
+                })
+                .color(c.text_base)
+                .wrap_anywhere(),
+        );
+    let described = notice.detail.clone().unwrap_or_default();
+    if let Some(detail) = &notice.detail {
+        content = content.child(
+            text(detail.clone())
+                .key("description")
+                .font(kit.ty.ui)
+                .color(c.text_muted)
+                .wrap_anywhere(),
+        );
+    }
+    let close = piston_icon_button(
+        kit,
+        format!("toast-close-{id}"),
+        "Close",
+        kit.glyph.close,
+        false,
+        false,
+        ControlSize::Regular,
+        move |app: &mut App, _| {
+            if app.toast.as_ref().is_some_and(|t| t.id == id) {
+                app.toast = None;
+            }
+        },
+    );
+    let top = row()
+        .key("top")
+        .min_w(0.0)
+        .gap(12.0)
+        .items_start()
+        .child(el().key("icon").size(16.0, 20.0).center().child(lead).a11y_hidden())
+        .child(content)
+        .child(close);
+    let mut root = col()
+        .key(format!("toast-{id}"))
+        .role("status")
+        .label(notice.title.clone())
+        .description(described)
+        .max_w(360.0)
+        .padding(12.0)
+        .gap(10.0)
+        .radius(8.0)
+        .clip_rounded(8.0)
+        .fill(c.layer_01)
+        .border(1.0, c.border_muted)
+        .child(top);
+    if notice.crash_action && !app.busy {
+        let action_btn = piston_button(
+            kit,
+            format!("toast-crash-{id}"),
+            "Copy Crash Report",
+            None,
+            ButtonVariant::Neutral,
+            ControlSize::Regular,
+            false,
+            Some(Box::new(move |app: &mut App, tx| {
+                app.toast = None;
+                app.update(Message::CopyCrashReport, tx);
+            })),
+        );
+        root = root.child(row().key("actions").pl(28.0).gap(8.0).flex_wrap().child(action_btn));
+    }
+    root.transition(Transition::move_edge(Edge::Bottom))
+        .motion(Spring::new(0.28, 0.0))
 }
 
-fn welcome(app: &Launcher, t: Theme, view: &Entity<Launcher>) -> Stateful<Div> {
-    let page = div()
-        .id("welcome-page")
-        .flex_1()
-        .min_h_0()
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap(px(14.))
-        .p(px(28.));
+fn source_actions(app: &App, kit: &Kit) -> El {
+    row()
+        .gap(8.0)
+        .center_y()
+        .child(action(
+            kit,
+            "pick-pkg",
+            "Choose PKG…",
+            &icons::PACKAGE,
+            (!app.busy).then_some(Message::Pick(Picker::Package)),
+            ButtonVariant::Contrast,
+        ))
+        .child(action(
+            kit,
+            "pick-folder",
+            "Choose Folder…",
+            &icons::FOLDER,
+            (!app.busy).then_some(Message::Pick(Picker::Folder)),
+            ButtonVariant::Neutral,
+        ))
+}
+
+fn welcome(app: &App, kit: &Kit) -> El {
+    let page = col()
+        .key("welcome-page")
+        .grow(1.0)
+        .min_h(0.0)
+        .center()
+        .gap(14.0)
+        .padding(28.0);
     if app.busy {
         let label = if app.status.is_empty() {
             "Loading Cars 3: Driven to Win…"
@@ -390,235 +581,287 @@ fn welcome(app: &Launcher, t: Theme, view: &Entity<Launcher>) -> Stateful<Div> {
             &app.status
         };
         return page
-            .child(Spinner::new("welcome-loader").size(SpinnerSize::ExtraLarge))
-            .child(muted_text(t, label.to_owned()));
+            .child(
+                Loader::new()
+                    .size(28.0)
+                    .color(kit.c.text_base)
+                    .build(kit)
+                    .key("welcome-loader"),
+            )
+            .child(muted(kit, label));
     }
-    page.child(heading_text(t, "Choose Your Game Source"))
-        .child(muted_text(
-            t,
+    page.child(heading(kit, "Choose Your Game Source"))
+        .child(muted(
+            kit,
             "Select a playable PS4 PKG or the folder containing eboot.bin.",
         ))
-        .child(source_actions(app, view))
+        .child(source_actions(app, kit))
 }
 
-fn garage(app: &Launcher, t: Theme, view: &Entity<Launcher>) -> Stateful<Div> {
-    let mut page = div()
-        .id("garage-page")
-        .relative()
-        .flex_1()
-        .min_h_0()
-        .overflow_hidden()
-        .bg(t.background);
-
-    if let Some(cover) = app.assets.cover.as_ref() {
-        let stage = div()
-            .id(("garage-bg", app.backdrop_seq as usize))
-            .absolute()
-            .inset_0()
-            .overflow_hidden()
-            .flex()
-            .flex_col()
-            .justify_end()
-            .child(
-                img(cover.clone())
-                    .w_full()
-                    .min_h_full()
-                    .object_fit(ObjectFit::Cover),
-            );
-        page = page.child(stage);
-    }
-
+fn garage(app: &App, kit: &Kit) -> El {
+    let page = el()
+        .key("garage-page")
+        .grow(1.0)
+        .min_h(0.0)
+        .fill(kit.c.bg_base)
+        .transition(Transition::none());
+    let Some(cover) = app.assets.as_ref().and_then(|a| a.cover.as_ref()) else {
+        return page;
+    };
+    let stage = el()
+        .key("garage-backdrop-stage")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .dissolve()
+        .child(
+            el().key(format!("garage-bg-{}", app.backdrop_seq))
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .pixels_fit(cover.pixels(), SurfaceFit::Fill)
+                .surface_anchor(Align::Center, Align::End)
+                .transition(Transition::opacity())
+                .motion(Spring::new(0.65, 0.0)),
+        );
     let play_btn = if app.playing {
         let label = if app.stopping { "Stopping…" } else { "Stop" };
-        let v = view.clone();
-        Button::new("stop", label)
-            .icon(LucideIcon::Square)
-            .style(ButtonStyle::Destructive)
-            .disabled(app.stopping)
-            .on_click(move |_, _, cx| {
-                v.update(cx, |app, cx| app.stop_game(cx));
-            })
+        piston_button(
+            kit,
+            "stop",
+            label,
+            Some(&icons::STOP),
+            ButtonVariant::Danger,
+            ControlSize::Large,
+            false,
+            (!app.stopping).then(|| {
+                let f: Box<dyn Fn(&mut App, &mut rune::Tx) + 'static> =
+                    Box::new(|app: &mut App, tx| app.update(Message::StopGame, tx));
+                f
+            }),
+        )
+        .w(176.0)
+        .h(48.0)
     } else {
-        let v = view.clone();
-        Button::new("play", "Play")
-            .icon(LucideIcon::Play)
-            .style(ButtonStyle::Primary)
-            .disabled(app.busy)
-            .on_click(move |_, _, cx| {
-                v.update(cx, |app, cx| app.commit(true, cx));
-            })
+        action(
+            kit,
+            "play",
+            "Play",
+            &icons::PLAY,
+            (!app.busy).then_some(Message::Play),
+            ButtonVariant::Contrast,
+        )
+        .w(176.0)
+        .h(48.0)
     };
-
-    let overlay = div()
-        .id("garage-play-overlay")
-        .absolute()
-        .inset_0()
-        .flex()
-        .flex_col()
+    let overlay = col()
+        .key("garage-play-overlay")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
         .justify_center()
         .items_end()
-        .pr(px(44.))
-        .child(div().w(px(176.)).child(play_btn));
-
-    page.child(overlay)
+        .pr(44.0)
+        .transition(Transition::opacity())
+        .motion(Spring::new(0.35, 0.0))
+        .child(play_btn);
+    page.child(stage).child(overlay)
 }
 
-fn footer(app: &Launcher, t: Theme, view: &Entity<Launcher>) -> Stateful<Div> {
-    let status_color = if app.error { t.danger } else { t.text };
-    let res_label = SIZES
-        .iter()
-        .find(|c| c.0 == app.settings.size)
-        .map_or(app.settings.size.as_str(), |c| c.1);
-    let summary = format!(
-        "{}  ·  {}  ·  {}  ·  Vulkan",
-        res_label, app.settings.rate, app.settings.mode
-    );
-    let status = div()
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .gap(px(3.))
-        .child(body_text(t, app.status.clone()).text_color(status_color))
-        .child(muted_text(t, summary));
-
-    let mut frame = div()
-        .id("footer")
-        .flex_none()
-        .h(px(74.))
-        .pb(px(8.))
-        .px(px(22.))
-        .bg(t.sidebar)
-        .border_t_1()
-        .border_color(t.border)
-        .flex()
-        .items_center()
-        .gap(px(14.))
-        .child(status);
-
+fn footer(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
+    let frame = row()
+        .key("footer")
+        .h(74.0)
+        .pb(8.0)
+        .px(22.0)
+        .center_y()
+        .gap(14.0)
+        .fill(kit.c.layer_01);
+    let status = col()
+        .min_w(0.0)
+        .grow(1.0)
+        .gap(3.0)
+        .child(body(kit, &app.status).color(if app.error {
+            kit.c.danger.fg
+        } else {
+            kit.c.text_base
+        }))
+        .child(muted(
+            kit,
+            format!(
+                "{}  ·  {}  ·  {}  ·  Vulkan",
+                SIZES
+                    .iter()
+                    .find(|c| c.0 == app.settings.size)
+                    .map_or(app.settings.size.as_str(), |c| c.1),
+                app.settings.rate,
+                app.settings.mode
+            ),
+        ));
+    let frame = frame.child(status);
     if app.page != Page::Trophies {
         return frame;
     }
-
-    let options: Vec<String> = app.slots.iter().map(|s| s.label.clone()).collect();
-    let selected = app.slots.iter().position(|s| s.id == app.selected.id);
-    let slots = app.slots.clone();
-    let v = view.clone();
-    let slot_dropdown = div().w(px(240.)).child(
-        Dropdown::new("save-slot", options, selected, move |idx, _, cx| {
-            if let Some(slot) = slots.get(idx).cloned() {
-                v.update(cx, |app, cx| app.select_slot(slot, cx));
-            }
-        })
-        .disabled(app.busy),
+    let slot = selection(
+        "save-slot",
+        "Save Slot",
+        &app.selected.label,
+        app.slots
+            .iter()
+            .map(|slot| (slot.clone(), slot.label.clone()))
+            .collect(),
+        240.0,
+        Placement::TopEnd,
+        app,
+        kit,
+        overlays,
+        Message::SelectSlot,
     );
-
-    frame = frame.child(
-        div()
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .child(muted_text(t, "Save Slot"))
-            .child(slot_dropdown),
-    );
-    frame
+    frame.child(
+        row()
+            .center_y()
+            .gap(10.0)
+            .child(muted(kit, "Save Slot"))
+            .child(slot),
+    )
 }
 
-fn page_frame(
-    t: Theme,
-    id: &'static str,
-    title: &'static str,
-    actions: impl IntoElement,
-) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex_1()
-        .min_h_0()
-        .bg(t.background)
-        .flex()
-        .flex_col()
-        .gap(px(14.))
-        .px(px(26.))
-        .py(px(15.))
+fn selection<T: Clone + 'static>(
+    key: &str,
+    title: &str,
+    current: &str,
+    options: Vec<(T, String)>,
+    width: f32,
+    placement: Placement,
+    app: &App,
+    kit: &Kit,
+    overlays: &mut Vec<El>,
+    choose: impl Fn(T) -> Message + Clone + 'static,
+) -> El {
+    let labels: Vec<_> = options.iter().map(|(_, label)| label.clone()).collect();
+    let toggle = key.to_owned();
+    let first_overlay = overlays.len();
+    let trigger = Select::new(key, &labels)
+        .label(title)
+        .current(Some(current))
+        .width(width)
+        .appearance(SelectAppearance::Field)
+        .placement(placement)
+        .disabled(app.busy)
+        .open(app.menu.as_deref() == Some(key))
+        .on_toggle(move |app: &mut App| {
+            app.menu = (app.menu.as_ref() != Some(&toggle)).then(|| toggle.clone());
+        })
+        .on_close(|app: &mut App| app.menu = None)
+        .on_choose(move |app: &mut App, label, tx| {
+            app.menu = None;
+            if let Some((choice, _)) = options.iter().find(|(_, name)| name == label) {
+                app.update(choose(choice.clone()), tx);
+            }
+        })
+        .build(kit, overlays);
+    // Rune mounts the menu surface last. Widen it for the more descriptive choices.
+    if let Some(menu) = overlays[first_overlay..].last_mut() {
+        menu.set_min_w(if key == "save-slot" {
+            365.0
+        } else if matches!(key, "gpu-adapter" | "display-monitor") {
+            280.0
+        } else if matches!(key, "compat-mode" | "render-resolution") {
+            215.0
+        } else {
+            width.max(160.0)
+        });
+    }
+    trigger.fill(kit.c.bg_button_neutral)
+}
+
+fn page_frame(kit: &Kit, key: &str, title: &str, actions: El) -> El {
+    col()
+        .key(key.to_owned())
+        .grow(1.0)
+        .min_h(0.0)
+        .fill(kit.c.bg_base)
+        .items_stretch()
+        .gap(14.0)
+        .px(26.0)
+        .py(15.0)
+        .transition(enter_only(
+            Transition::offset(0.0, 8.0).combined(Transition::opacity()),
+        ))
         .child(
-            div()
-                .w_full()
-                .flex()
-                .items_center()
+            row()
                 .justify_between()
-                .child(heading_text(t, title))
+                .center_y()
+                .child(heading(kit, title))
                 .child(actions),
         )
 }
 
-fn section_heading(t: Theme, label: &str) -> Div {
-    div()
+fn setting_row(kit: &Kit, label: &str, control: El) -> El {
+    row()
+        .key(format!("row-{label}"))
         .w_full()
-        .flex()
-        .flex_col()
-        .gap(px(6.))
-        .pb(px(4.))
-        .child(
-            div()
-                .font_family(t.body_font())
-                .text_size(px(11.5))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(t.muted)
-                .child(label.to_uppercase()),
-        )
-        .child(Divider::horizontal())
-}
-
-fn setting_row(t: Theme, label: &str, control: impl IntoElement) -> Div {
-    div()
-        .w_full()
-        .h(px(36.))
-        .flex()
-        .items_center()
+        .h(36.0)
         .justify_between()
-        .gap(px(10.))
-        .child(body_text(t, label.to_owned()))
+        .center_y()
+        .gap(10.0)
+        .child(body(kit, label))
         .child(control)
 }
 
-fn dropdown_box(
-    id: impl Into<ElementId>,
-    width: f32,
-    options: Vec<String>,
-    selected: Option<usize>,
-    disabled: bool,
-    on_change: impl Fn(usize, &mut Window, &mut App) + 'static,
-) -> Div {
-    div().w(px(width)).child(
-        Dropdown::new(id, options, selected, on_change)
-            .disabled(disabled)
-            .placeholder("Custom"),
+fn toggle_switch(
+    kit: &Kit,
+    key: &str,
+    label: &str,
+    checked: bool,
+    active: bool,
+    on_toggle: impl Fn(&mut App, &mut rune::Tx) + 'static,
+) -> El {
+    Switch::new(checked)
+        .label(label)
+        .hide_label()
+        .disabled(!active)
+        .on_toggle_tx(on_toggle)
+        .build(kit)
+        .key(key.to_owned())
+}
+
+fn preset_button(kit: &Kit, key: &str, label: &str, preset: Preset, active: bool) -> El {
+    piston_button(
+        kit,
+        key,
+        label,
+        None,
+        ButtonVariant::Neutral,
+        ControlSize::Regular,
+        !active,
+        active.then(|| {
+            let f: Box<dyn Fn(&mut App, &mut rune::Tx) + 'static> =
+                Box::new(move |app: &mut App, tx| app.update(Message::Preset(preset), tx));
+            f
+        }),
     )
 }
 
-fn switch_box(
-    id: impl Into<ElementId>,
-    checked: bool,
-    disabled: bool,
-    on_change: impl Fn(bool, &mut Window, &mut App) + 'static,
-) -> Div {
-    div()
-        .when(disabled, |d| d.opacity(0.5))
-        .child(Switch::new(id, "", checked, move |val, w, cx| {
-            if !disabled {
-                on_change(val, w, cx);
-            }
-        }))
-}
-
-fn settings(
-    app: &Launcher,
-    t: Theme,
-    view: &Entity<Launcher>,
-    cx: &App,
-) -> Stateful<Div> {
+fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
+    use crate::profile::Choice;
     let cfg = &app.settings;
-    let disabled = app.busy;
+    let active = !app.busy;
+    let field =
+        |key, title, current, options, layers: &mut Vec<El>, changed: fn(Choice) -> Message| {
+            selection(
+                key,
+                title,
+                current,
+                options,
+                172.0,
+                Placement::BottomEnd,
+                app,
+                kit,
+                layers,
+                changed,
+            )
+        };
 
     let has_update = matches!(&app.update_info, Some(Ok(info)) if info.available);
     let system_label = if has_update {
@@ -628,503 +871,463 @@ fn settings(
     };
     let group_tabs = [
         ("Display & Graphics", "tab-graphics", SettingsTab::Graphics),
-        (
-            "Upscaling & Hardware",
-            "tab-upscaling",
-            SettingsTab::Upscaling,
-        ),
+        ("Upscaling & Hardware", "tab-upscaling", SettingsTab::Upscaling),
         ("Gameplay & Audio", "tab-gameplay", SettingsTab::Gameplay),
         (system_label, "tab-system", SettingsTab::System),
     ];
-    let tab_bar = div()
-        .id("settings-group-tabs")
+    let tab_bar = row()
+        .key("settings-group-tabs")
         .w_full()
-        .p(px(4.))
-        .gap(px(6.))
-        .bg(t.surface)
-        .rounded(t.container_radius())
-        .flex()
-        .items_center()
-        .children(group_tabs.into_iter().map(|(label, id, tab)| {
-            let style = if app.settings_tab == tab {
-                ButtonStyle::Primary
+        .padding(4.0)
+        .gap(6.0)
+        .fill(kit.c.layer_01)
+        .radius(kit.radius.md)
+        .children(group_tabs.into_iter().map(|(label, key, tab)| {
+            let selected = app.settings_tab == tab;
+            let variant = if selected {
+                ButtonVariant::Contrast
             } else {
-                ButtonStyle::Ghost
+                ButtonVariant::GhostMuted
             };
-            let v = view.clone();
-            Button::new(id, label)
-                .style(style)
-                .on_click(move |_, _, cx| {
-                    v.update(cx, |app, cx| app.set_settings_tab(tab, cx));
-                })
+            piston_button(
+                kit,
+                key,
+                label,
+                None,
+                variant,
+                ControlSize::Regular,
+                false,
+                Some(Box::new(move |app: &mut App, tx| {
+                    app.update(Message::SettingsTab(tab), tx)
+                })),
+            )
         }));
 
-    let content: Div = match app.settings_tab {
+    let content = match app.settings_tab {
         SettingsTab::Graphics => {
-            let v_mode = view.clone();
-            let mode = dropdown_box(
+            let mode = field(
                 "display-mode",
-                172.,
-                MODES.iter().map(|c| c.1.to_owned()).collect(),
-                MODES.iter().position(|c| *c == cfg.mode),
-                disabled,
-                move |idx, _, cx| {
-                    if let Some(&choice) = MODES.get(idx) {
-                        v_mode.update(cx, |app, cx| {
-                            app.mutate_settings(|s| s.mode = choice, cx)
-                        });
-                    }
-                },
+                "Display Mode",
+                cfg.mode.1,
+                MODES.iter().map(|c| (*c, c.1.into())).collect(),
+                overlays,
+                Message::Mode,
             );
-
-            let v_rate = view.clone();
-            let rate = dropdown_box(
+            let rate = field(
                 "frame-limit",
-                172.,
-                RATES.iter().map(|c| c.1.to_owned()).collect(),
-                RATES.iter().position(|c| *c == cfg.rate),
-                disabled,
-                move |idx, _, cx| {
-                    if let Some(&choice) = RATES.get(idx) {
-                        v_rate.update(cx, |app, cx| {
-                            app.mutate_settings(|s| s.rate = choice, cx)
-                        });
-                    }
-                },
+                "Frame Rate Limit",
+                cfg.rate.1,
+                RATES.iter().map(|c| (*c, c.1.into())).collect(),
+                overlays,
+                Message::Rate,
             );
-
-            let v_size = view.clone();
-            let size_dd = dropdown_box(
+            let resolution = SIZES
+                .iter()
+                .find(|c| c.0 == cfg.size)
+                .map_or(cfg.size.as_str(), |c| c.1);
+            let size = selection(
                 "render-resolution",
-                172.,
-                SIZES.iter().map(|c| c.1.to_owned()).collect(),
-                SIZES.iter().position(|c| c.0 == cfg.size),
-                disabled,
-                move |idx, _, cx| {
-                    if let Some(choice) = SIZES.get(idx) {
-                        let val = choice.0.to_owned();
-                        v_size.update(cx, |app, cx| {
-                            app.mutate_settings(|s| s.size = val, cx)
-                        });
-                    }
-                },
+                "Render Resolution",
+                resolution,
+                SIZES.iter().map(|c| (c.0.to_owned(), c.1.into())).collect(),
+                172.0,
+                Placement::BottomEnd,
+                app,
+                kit,
+                overlays,
+                Message::Size,
             );
-
-            let v_shadow = view.clone();
-            let shadow = dropdown_box(
+            let shadow = field(
                 "shadow-resolution",
-                172.,
-                SHADOW_SIZES.iter().map(|c| c.1.to_owned()).collect(),
-                SHADOW_SIZES.iter().position(|c| *c == cfg.shadow),
-                disabled,
-                move |idx, _, cx| {
-                    if let Some(&choice) = SHADOW_SIZES.get(idx) {
-                        v_shadow.update(cx, |app, cx| {
-                            app.mutate_settings(|s| s.shadow = choice, cx)
-                        });
-                    }
-                },
+                "Shadow Resolution",
+                cfg.shadow.1,
+                SHADOW_SIZES.iter().map(|c| (*c, c.1.into())).collect(),
+                overlays,
+                Message::Shadow,
             );
-
-            let v_aniso = view.clone();
-            let anisotropy = dropdown_box(
+            let anisotropy = field(
                 "anisotropy",
-                172.,
-                ANISOTROPIES.iter().map(|c| c.1.to_owned()).collect(),
-                ANISOTROPIES.iter().position(|c| *c == cfg.anisotropy),
-                disabled,
-                move |idx, _, cx| {
-                    if let Some(&choice) = ANISOTROPIES.get(idx) {
-                        v_aniso.update(cx, |app, cx| {
-                            app.mutate_settings(|s| s.anisotropy = choice, cx)
-                        });
-                    }
-                },
+                "Anisotropic Filtering",
+                cfg.anisotropy.1,
+                ANISOTROPIES.iter().map(|c| (*c, c.1.into())).collect(),
+                overlays,
+                Message::Anisotropy,
             );
-
-            let preset_choices = [
-                (Preset::Handheld, "Handheld (720p)"),
-                (Preset::Balanced, "Balanced (1080p)"),
-                (Preset::HighRefresh, "High Refresh (1440p)"),
-                (Preset::Ultra, "Ultra (4K)"),
-            ];
-            let preset_idx = preset_choices.iter().position(|(preset, _)| {
-                let mut expected = cfg.clone();
-                expected.apply_preset(*preset);
-                expected == *cfg
-            });
-            let v_preset = view.clone();
-            let preset_select = dropdown_box(
-                "quick-preset",
-                215.,
-                preset_choices.iter().map(|(_, l)| (*l).to_owned()).collect(),
-                preset_idx,
-                disabled,
-                move |idx, _, cx| {
-                    if let Some((preset, _)) = preset_choices.get(idx) {
-                        let p = *preset;
-                        v_preset.update(cx, |app, cx| app.apply_preset(p, cx));
-                    }
-                },
-            );
-
-            let presets = div()
+            let presets = row()
                 .w_full()
-                .py(px(2.))
-                .flex()
-                .items_center()
+                .px(12.0)
+                .py(10.0)
                 .justify_between()
-                .gap(px(10.))
-                .child(medium_text(t, "Quick Presets"))
-                .child(preset_select);
-
-            let v_vsync = view.clone();
-            let left = div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .child(section_heading(t, "Display"))
-                .child(setting_row(t, "Display Mode", mode))
-                .child(setting_row(t, "Render Resolution", size_dd))
-                .child(setting_row(t, "Frame Rate Limit", rate))
-                .child(setting_row(
-                    t,
-                    "Vertical Sync (VSync)",
-                    switch_box("vsync", cfg.vsync, disabled, move |val, _, cx| {
-                        v_vsync.update(cx, |app, cx| app.mutate_settings(|s| s.vsync = val, cx));
-                    }),
-                ));
-
-            let v_lod = view.clone();
-            let v_mb = view.clone();
-            let v_bloom = view.clone();
-            let right = div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .child(section_heading(t, "Rendering Quality"))
-                .child(setting_row(t, "Shadow Resolution", shadow))
-                .child(setting_row(t, "Anisotropic Filtering", anisotropy))
-                .child(setting_row(
-                    t,
-                    "Force High LOD",
-                    switch_box("high-lod", cfg.high_lod, disabled, move |val, _, cx| {
-                        v_lod.update(cx, |app, cx| app.mutate_settings(|s| s.high_lod = val, cx));
-                    }),
-                ))
-                .child(setting_row(
-                    t,
-                    "Motion Blur",
-                    switch_box("motion-blur", cfg.motion_blur, disabled, move |val, _, cx| {
-                        v_mb.update(cx, |app, cx| {
-                            app.mutate_settings(|s| s.motion_blur = val, cx)
-                        });
-                    }),
-                ))
-                .child(setting_row(
-                    t,
-                    "Bloom",
-                    switch_box("bloom", cfg.bloom, disabled, move |val, _, cx| {
-                        v_bloom.update(cx, |app, cx| app.mutate_settings(|s| s.bloom = val, cx));
-                    }),
-                ));
-
-            div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .gap(px(16.))
-                .child(presets)
+                .center_y()
+                .gap(10.0)
+                .fill(kit.c.layer_01)
+                .radius(kit.radius.md)
+                .child(medium(kit, "Quick Presets"))
                 .child(
-                    div()
+                    row()
+                        .gap(6.0)
+                        .child(preset_button(
+                            kit,
+                            "preset-handheld",
+                            "Handheld (720p)",
+                            Preset::Handheld,
+                            active,
+                        ))
+                        .child(preset_button(
+                            kit,
+                            "preset-balanced",
+                            "Balanced (1080p)",
+                            Preset::Balanced,
+                            active,
+                        ))
+                        .child(preset_button(
+                            kit,
+                            "preset-high-refresh",
+                            "High Refresh (1440p)",
+                            Preset::HighRefresh,
+                            active,
+                        ))
+                        .child(preset_button(
+                            kit,
+                            "preset-ultra",
+                            "Ultra (4K)",
+                            Preset::Ultra,
+                            active,
+                        )),
+                );
+            let left = col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(6.0)
+                .child(medium(kit, "Display"))
+                .child(setting_row(kit, "Display Mode", mode))
+                .child(setting_row(kit, "Render Resolution", size))
+                .child(setting_row(kit, "Frame Rate Limit", rate))
+                .child(setting_row(
+                    kit,
+                    "Vertical Sync (VSync)",
+                    toggle_switch(
+                        kit,
+                        "vsync",
+                        "Vertical Sync (VSync)",
+                        cfg.vsync,
+                        active,
+                        |app, tx| app.update(Message::Vsync(!app.settings.vsync), tx),
+                    ),
+                ));
+            let right = col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(6.0)
+                .child(medium(kit, "Rendering Quality"))
+                .child(setting_row(kit, "Shadow Resolution", shadow))
+                .child(setting_row(kit, "Anisotropic Filtering", anisotropy))
+                .child(setting_row(
+                    kit,
+                    "Force High LOD",
+                    toggle_switch(
+                        kit,
+                        "high-lod",
+                        "Force High LOD",
+                        cfg.high_lod,
+                        active,
+                        |app, tx| app.update(Message::HighLod(!app.settings.high_lod), tx),
+                    ),
+                ))
+                .child(setting_row(
+                    kit,
+                    "Motion Blur",
+                    toggle_switch(
+                        kit,
+                        "motion-blur",
+                        "Motion Blur",
+                        cfg.motion_blur,
+                        active,
+                        |app, tx| app.update(Message::MotionBlur(!app.settings.motion_blur), tx),
+                    ),
+                ))
+                .child(setting_row(
+                    kit,
+                    "Bloom",
+                    toggle_switch(
+                        kit,
+                        "bloom",
+                        "Bloom",
+                        cfg.bloom,
+                        active,
+                        |app, tx| app.update(Message::Bloom(!app.settings.bloom), tx),
+                    ),
+                ));
+            col()
+                .key("settings-graphics-content")
+                .w_full()
+                .gap(16.0)
+                .child(presets.key("presets-card"))
+                .child(
+                    row()
+                        .key("graphics-columns")
                         .w_full()
-                        .flex()
-                        .gap(px(32.))
-                        .child(left)
-                        .child(right),
+                        .gap(32.0)
+                        .child(left.key("graphics-left"))
+                        .child(right.key("graphics-right")),
                 )
         }
         SettingsTab::Upscaling => {
-            let v_compat = view.clone();
-            let compat = dropdown_box(
+            let compat = field(
                 "compat-mode",
-                172.,
-                COMPAT_MODES.iter().map(|c| c.1.to_owned()).collect(),
-                COMPAT_MODES.iter().position(|c| *c == cfg.compat),
-                disabled,
-                move |idx, _, cx| {
-                    if let Some(&choice) = COMPAT_MODES.get(idx) {
-                        v_compat.update(cx, |app, cx| {
-                            app.mutate_settings(|s| s.compat = choice, cx)
-                        });
-                    }
-                },
+                "GPU Compatibility",
+                cfg.compat.1,
+                COMPAT_MODES.iter().map(|c| (*c, c.1.into())).collect(),
+                overlays,
+                Message::Compat,
             );
-
             let mut gpu_options = vec![("auto".to_owned(), "Auto".to_owned())];
             for (id, name) in &app.hardware.gpus {
                 gpu_options.push((id.clone(), format!("#{id}: {name}")));
             }
-            let gpu_idx = gpu_options.iter().position(|(id, _)| id == &cfg.gpu_id);
-            let gpu_ids: Vec<String> = gpu_options.iter().map(|(id, _)| id.clone()).collect();
-            let v_gpu = view.clone();
-            let gpu = dropdown_box(
+            let gpu_current = gpu_options
+                .iter()
+                .find(|(id, _)| id == &cfg.gpu_id)
+                .map(|(_, label)| label.clone())
+                .unwrap_or_else(|| format!("#{}", cfg.gpu_id));
+            let gpu = selection(
                 "gpu-adapter",
-                215.,
-                gpu_options.into_iter().map(|(_, l)| l).collect(),
-                gpu_idx,
-                disabled,
-                move |idx, _, cx| {
-                    if let Some(id) = gpu_ids.get(idx).cloned() {
-                        v_gpu.update(cx, |app, cx| {
-                            app.mutate_settings(|s| s.gpu_id = id, cx)
-                        });
-                    }
-                },
+                "GPU Adapter",
+                &gpu_current,
+                gpu_options,
+                172.0,
+                Placement::BottomEnd,
+                app,
+                kit,
+                overlays,
+                Message::Gpu,
             );
-
             let mut monitor_options = vec![(String::new(), "Primary Display".to_owned())];
             for (id, label) in &app.hardware.monitors {
                 monitor_options.push((id.clone(), label.clone()));
             }
-            let monitor_idx = monitor_options
+            let monitor_current = monitor_options
                 .iter()
-                .position(|(id, _)| id == &cfg.monitor);
-            let monitor_ids: Vec<String> =
-                monitor_options.iter().map(|(id, _)| id.clone()).collect();
-            let v_mon = view.clone();
-            let monitor = dropdown_box(
+                .find(|(id, _)| id == &cfg.monitor)
+                .map(|(_, label)| label.clone())
+                .unwrap_or_else(|| format!("Display {}", cfg.monitor));
+            let monitor = selection(
                 "display-monitor",
-                215.,
-                monitor_options.into_iter().map(|(_, l)| l).collect(),
-                monitor_idx,
-                disabled,
-                move |idx, _, cx| {
-                    if let Some(id) = monitor_ids.get(idx).cloned() {
-                        v_mon.update(cx, |app, cx| {
-                            app.mutate_settings(|s| s.monitor = id, cx)
-                        });
-                    }
-                },
+                "Monitor",
+                &monitor_current,
+                monitor_options,
+                172.0,
+                Placement::BottomEnd,
+                app,
+                kit,
+                overlays,
+                Message::Monitor,
             );
-
-            let rcas_vals: Vec<u16> = (0..=100).step_by(5).collect();
-            let rcas_idx = rcas_vals.iter().position(|&v| v == cfg.rcas_strength);
-            let v_rcas_str = view.clone();
-            let rcas_strength = dropdown_box(
+            let rcas_strength = selection(
                 "rcas-strength",
-                100.,
-                rcas_vals.iter().map(|v| format!("{v}%")).collect(),
-                rcas_idx,
-                disabled,
-                move |idx, _, cx| {
-                    if let Some(&val) = rcas_vals.get(idx) {
-                        v_rcas_str.update(cx, |app, cx| {
-                            app.mutate_settings(|s| s.rcas_strength = val, cx)
-                        });
-                    }
-                },
+                "RCAS Strength",
+                &format!("{}%", cfg.rcas_strength),
+                (0..=100)
+                    .step_by(5)
+                    .map(|value| (value, format!("{value}%")))
+                    .collect(),
+                100.0,
+                Placement::BottomEnd,
+                app,
+                kit,
+                overlays,
+                Message::RcasStrength,
             );
-
-            let v_fsr = view.clone();
-            let v_rcas = view.clone();
-            let v_async = view.clone();
-            let left = div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .child(section_heading(t, "Upscaling & Shaders"))
+            let left = col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(6.0)
+                .child(medium(kit, "Upscaling & Shaders"))
                 .child(setting_row(
-                    t,
+                    kit,
                     "FSR 1 Upscaling",
-                    switch_box("fsr1", cfg.fsr1, disabled, move |val, _, cx| {
-                        v_fsr.update(cx, |app, cx| app.mutate_settings(|s| s.fsr1 = val, cx));
-                    }),
+                    toggle_switch(
+                        kit,
+                        "fsr1",
+                        "FSR 1 Upscaling",
+                        cfg.fsr1,
+                        active,
+                        |app, tx| app.update(Message::Fsr1(!app.settings.fsr1), tx),
+                    ),
                 ))
                 .child(setting_row(
-                    t,
+                    kit,
                     "RCAS Sharpening",
-                    switch_box("rcas", cfg.rcas, disabled, move |val, _, cx| {
-                        v_rcas.update(cx, |app, cx| app.mutate_settings(|s| s.rcas = val, cx));
-                    }),
+                    toggle_switch(
+                        kit,
+                        "rcas",
+                        "RCAS Sharpening",
+                        cfg.rcas,
+                        active,
+                        |app, tx| app.update(Message::Rcas(!app.settings.rcas), tx),
+                    ),
                 ))
-                .child(setting_row(t, "RCAS Strength", rcas_strength))
+                .child(setting_row(kit, "RCAS Strength", rcas_strength))
                 .child(setting_row(
-                    t,
+                    kit,
                     "Async Shaders",
-                    switch_box("async-shaders", cfg.async_shaders, disabled, move |val, _, cx| {
-                        v_async.update(cx, |app, cx| {
-                            app.mutate_settings(|s| s.async_shaders = val, cx)
-                        });
-                    }),
+                    toggle_switch(
+                        kit,
+                        "async-shaders",
+                        "Async Shaders",
+                        cfg.async_shaders,
+                        active,
+                        |app, tx| app.update(Message::AsyncShaders(!app.settings.async_shaders), tx),
+                    ),
                 ));
-
-            let right = div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .child(section_heading(t, "Hardware & Compatibility"))
-                .child(setting_row(t, "GPU Adapter", gpu))
-                .child(setting_row(t, "Monitor", monitor))
-                .child(setting_row(t, "GPU Compatibility", compat));
-
-            div().w_full().flex().gap(px(32.)).child(left).child(right)
+            let right = col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(6.0)
+                .child(medium(kit, "Hardware & Compatibility"))
+                .child(setting_row(kit, "GPU Adapter", gpu))
+                .child(setting_row(kit, "Monitor", monitor))
+                .child(setting_row(kit, "GPU Compatibility", compat));
+            row()
+                .key("settings-upscaling-content")
+                .w_full()
+                .gap(32.0)
+                .child(left.key("upscaling-left"))
+                .child(right.key("upscaling-right"))
         }
         SettingsTab::Gameplay => {
-            let v_fov = view.clone();
-            let fov = dropdown_box(
+            let fov = field(
                 "fov-scale",
-                172.,
-                FOV_SCALES.iter().map(|c| c.1.to_owned()).collect(),
-                FOV_SCALES.iter().position(|c| *c == cfg.fov),
-                disabled,
-                move |idx, _, cx| {
-                    if let Some(&choice) = FOV_SCALES.get(idx) {
-                        v_fov.update(cx, |app, cx| {
-                            app.mutate_settings(|s| s.fov = choice, cx)
-                        });
-                    }
-                },
+                "Camera FOV",
+                cfg.fov.1,
+                FOV_SCALES.iter().map(|c| (*c, c.1.into())).collect(),
+                overlays,
+                Message::Fov,
             );
-
-            let vib_vals: Vec<u16> = (0..=100).step_by(10).collect();
-            let vib_idx = vib_vals.iter().position(|&v| v == cfg.vibration);
-            let v_vib = view.clone();
-            let vibration = dropdown_box(
+            let vibration = selection(
                 "vibration",
-                100.,
-                vib_vals.iter().map(|v| format!("{v}%")).collect(),
-                vib_idx,
-                disabled,
-                move |idx, _, cx| {
-                    if let Some(&val) = vib_vals.get(idx) {
-                        v_vib.update(cx, |app, cx| {
-                            app.mutate_settings(|s| s.vibration = val, cx)
-                        });
-                    }
-                },
+                "Controller Vibration",
+                &format!("{}%", cfg.vibration),
+                (0..=100)
+                    .step_by(10)
+                    .map(|value| (value, format!("{value}%")))
+                    .collect(),
+                100.0,
+                Placement::BottomEnd,
+                app,
+                kit,
+                overlays,
+                Message::Vibration,
             );
-
-            let vol_vals: Vec<u16> = (0..=200).step_by(5).collect();
-            let vol_idx = vol_vals.iter().position(|&v| v == cfg.volume);
-            let v_vol = view.clone();
-            let volume = dropdown_box(
+            let volume = selection(
                 "volume",
-                100.,
-                vol_vals.iter().map(|v| format!("{v}%")).collect(),
-                vol_idx,
-                disabled,
-                move |idx, _, cx| {
-                    if let Some(&val) = vol_vals.get(idx) {
-                        v_vol.update(cx, |app, cx| {
-                            app.mutate_settings(|s| s.volume = val, cx)
-                        });
-                    }
-                },
+                "Master Volume",
+                &format!("{}%", cfg.volume),
+                (0..=200)
+                    .step_by(5)
+                    .map(|value| (value, format!("{value}%")))
+                    .collect(),
+                100.0,
+                Placement::BottomEnd,
+                app,
+                kit,
+                overlays,
+                Message::Volume,
             );
-
-            let v_skip = view.clone();
-            let v_fps = view.clone();
-            let v_kbd = view.clone();
-            let left = div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .child(section_heading(t, "Camera & HUD"))
-                .child(setting_row(t, "Camera FOV", fov))
+            let left = col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(6.0)
+                .child(medium(kit, "Camera & HUD"))
+                .child(setting_row(kit, "Camera FOV", fov))
                 .child(setting_row(
-                    t,
+                    kit,
                     "Skip Intro Logos",
-                    switch_box("skip-intro", cfg.skip_intro, disabled, move |val, _, cx| {
-                        v_skip.update(cx, |app, cx| {
-                            app.mutate_settings(|s| s.skip_intro = val, cx)
-                        });
-                    }),
+                    toggle_switch(
+                        kit,
+                        "skip-intro",
+                        "Skip Intro Logos",
+                        cfg.skip_intro,
+                        active,
+                        |app, tx| app.update(Message::SkipIntro(!app.settings.skip_intro), tx),
+                    ),
                 ))
                 .child(setting_row(
-                    t,
+                    kit,
                     "Show Frame Rate",
-                    switch_box("show-fps", cfg.fps, disabled, move |val, _, cx| {
-                        v_fps.update(cx, |app, cx| app.mutate_settings(|s| s.fps = val, cx));
-                    }),
+                    toggle_switch(
+                        kit,
+                        "show-fps",
+                        "Show Frame Rate",
+                        cfg.fps,
+                        active,
+                        |app, tx| app.update(Message::Fps(!app.settings.fps), tx),
+                    ),
                 ))
                 .child(setting_row(
-                    t,
+                    kit,
                     "Show Keyboard Hints",
-                    switch_box(
+                    toggle_switch(
+                        kit,
                         "show-keyboard-hints",
+                        "Show Keyboard Hints",
                         cfg.keyboard_hints,
-                        disabled,
-                        move |val, _, cx| {
-                            v_kbd.update(cx, |app, cx| {
-                                app.mutate_settings(|s| s.keyboard_hints = val, cx)
-                            });
+                        active,
+                        |app, tx| {
+                            app.update(Message::KeyboardHints(!app.settings.keyboard_hints), tx)
                         },
                     ),
                 ));
-
-            let right = div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .child(section_heading(t, "Controller & Audio"))
-                .child(setting_row(t, "Controller Vibration", vibration))
-                .child(setting_row(t, "Master Volume", volume));
-
-            div().w_full().flex().gap(px(32.)).child(left).child(right)
+            let right = col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(6.0)
+                .child(medium(kit, "Controller & Audio"))
+                .child(setting_row(kit, "Controller Vibration", vibration))
+                .child(setting_row(kit, "Master Volume", volume));
+            row()
+                .key("settings-gameplay-content")
+                .w_full()
+                .gap(32.0)
+                .child(left.key("gameplay-left"))
+                .child(right.key("gameplay-right"))
         }
         SettingsTab::System => {
-            let current_source = app.source_text(cx);
             let identity = app
                 .game_identity
                 .as_ref()
-                .filter(|(path, _)| path == current_source.trim())
-                .map(|(_, id)| muted_text(t, id.clone()));
-
-            let source_card = div()
+                .filter(|(path, _)| path == app.source.text.trim())
+                .map(|(_, identity)| muted(kit, identity).key("game-identity"));
+            let source = TextInput::new(&app.source)
+                .width(None)
+                .label("Game Source")
+                .placeholder("Choose a playable PKG or extracted game folder")
+                .disabled(!active)
+                .on_edit(|app: &mut App| &mut app.source)
+                .on_change(|app: &mut App, _| app.dirty())
+                .build(kit)
+                .key("game-source")
+                .grow(1.0)
+                .min_w(0.0);
+            let source_card = col()
                 .w_full()
-                .px(px(14.))
-                .py(px(10.))
-                .gap(px(7.))
-                .bg(t.surface)
-                .rounded(t.container_radius())
-                .flex()
-                .flex_col()
+                .padding(14.0)
+                .gap(8.0)
+                .fill(kit.c.layer_01)
+                .radius(kit.radius.md)
                 .child(
-                    div()
-                        .w_full()
-                        .flex()
-                        .items_center()
+                    row()
                         .justify_between()
-                        .child(medium_text(t, "Game Source"))
+                        .center_y()
+                        .child(medium(kit, "Game Source"))
                         .children(identity),
                 )
                 .child(
-                    div()
-                        .w_full()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .child(
-                            div().flex_1().min_w_0().child(
-                                TextInput::new(&app.source_field)
-                                    .placeholder("Choose a playable PKG or extracted game folder")
-                                    .disabled(disabled),
-                            ),
-                        )
-                        .child(source_actions(app, view)),
+                    row()
+                        .center_y()
+                        .gap(8.0)
+                        .child(source)
+                        .child(source_actions(app, kit)),
                 );
 
             let (update_title, update_detail, download_target) = if app.installing_update {
@@ -1156,7 +1359,11 @@ fn settings(
                         format!("Latest GitHub Release: {} ({})", info.tag, info.title),
                         None,
                     ),
-                    Some(Err(err)) => ("Update Check Unavailable".to_owned(), err.clone(), None),
+                    Some(Err(err)) => (
+                        "Update Check Unavailable".to_owned(),
+                        err.clone(),
+                        None,
+                    ),
                     None => (
                         format!("Installed Version: v{}", env!("CARGO_PKG_VERSION")),
                         "Check GitHub Releases for new PistonPort updates.".to_owned(),
@@ -1164,407 +1371,350 @@ fn settings(
                     ),
                 }
             };
-
-            let mut update_actions = div().flex().items_center().gap(px(8.));
+            let mut update_actions = row().gap(8.0).center_y();
             if let Some((asset_url, fallback_url)) = download_target {
-                let v = view.clone();
-                update_actions = update_actions.child(
-                    Button::new("download-update", "Update Now")
-                        .icon(LucideIcon::Upload)
-                        .style(ButtonStyle::Primary)
-                        .disabled(app.busy || app.installing_update)
-                        .on_click(move |_, _, cx| {
-                            let asset_url = asset_url.clone();
-                            let fallback_url = fallback_url.clone();
-                            v.update(cx, |app, cx| app.install_update(asset_url, fallback_url, cx));
-                        }),
-                );
+                update_actions = update_actions.child(action(
+                    kit,
+                    "download-update",
+                    "Update Now",
+                    &icons::UPLOAD,
+                    (!app.busy && !app.installing_update)
+                        .then_some(Message::InstallUpdate(asset_url, fallback_url)),
+                    ButtonVariant::Contrast,
+                ));
             }
-            let v_check = view.clone();
-            update_actions = update_actions.child(
-                Button::new(
-                    "check-update",
-                    if app.checking_update {
-                        "Checking…"
-                    } else {
-                        "Check for Updates"
-                    },
-                )
-                .icon(LucideIcon::RotateCcw)
-                .style(ButtonStyle::Secondary)
-                .disabled(app.checking_update || app.installing_update)
-                .on_click(move |_, _, cx| {
-                    v_check.update(cx, |app, cx| app.check_update(cx));
-                }),
-            );
-
-            let update_card = div()
+            update_actions = update_actions.child(action(
+                kit,
+                "check-update",
+                if app.checking_update {
+                    "Checking…"
+                } else {
+                    "Check for Updates"
+                },
+                &icons::RESET,
+                (!app.checking_update && !app.installing_update).then_some(Message::CheckUpdate),
+                ButtonVariant::Neutral,
+            ));
+            let update_card = row()
                 .w_full()
-                .px(px(14.))
-                .py(px(10.))
-                .gap(px(14.))
-                .bg(t.surface)
-                .rounded(t.container_radius())
-                .flex()
-                .items_center()
+                .padding(14.0)
+                .gap(14.0)
                 .justify_between()
+                .center_y()
+                .fill(kit.c.layer_01)
+                .radius(kit.radius.md)
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.))
-                        .child(medium_text(t, update_title))
-                        .child(muted_text(t, update_detail)),
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(4.0)
+                        .child(medium(kit, &update_title))
+                        .child(muted(kit, update_detail)),
                 )
                 .child(update_actions);
 
-            let v_log = view.clone();
-            let v_report = view.clone();
-            let diag_card = div()
+            let diag_card = row()
                 .w_full()
-                .px(px(14.))
-                .py(px(10.))
-                .gap(px(14.))
-                .bg(t.surface)
-                .rounded(t.container_radius())
-                .flex()
-                .items_center()
+                .padding(14.0)
+                .gap(14.0)
                 .justify_between()
+                .center_y()
+                .fill(kit.c.layer_01)
+                .radius(kit.radius.md)
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.))
-                        .child(medium_text(t, "Diagnostics & Crash Reports"))
-                        .child(muted_text(
-                            t,
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(4.0)
+                        .child(medium(kit, "Diagnostics & Crash Reports"))
+                        .child(muted(
+                            kit,
                             "Open native-last.log or copy system specs, settings, and crash details to clipboard.",
                         )),
                 )
                 .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .child(
-                            Button::new("open-log", "Open Log")
-                                .icon(LucideIcon::FolderOpen)
-                                .style(ButtonStyle::Secondary)
-                                .on_click(move |_, _, cx| {
-                                    v_log.update(cx, |app, cx| app.open_log(cx));
-                                }),
-                        )
-                        .child(
-                            Button::new("copy-report", "Copy Crash Report")
-                                .icon(LucideIcon::Package)
-                                .style(ButtonStyle::Secondary)
-                                .disabled(disabled)
-                                .on_click(move |_, _, cx| {
-                                    v_report.update(cx, |app, cx| app.copy_crash_report(cx));
-                                }),
-                        ),
+                    row()
+                        .gap(8.0)
+                        .child(action(
+                            kit,
+                            "open-log",
+                            "Open Log",
+                            &icons::FOLDER,
+                            Some(Message::OpenLog),
+                            ButtonVariant::Neutral,
+                        ))
+                        .child(action(
+                            kit,
+                            "copy-report",
+                            "Copy Crash Report",
+                            &icons::PACKAGE,
+                            active.then_some(Message::CopyCrashReport),
+                            ButtonVariant::Neutral,
+                        )),
                 );
 
-            let v_coffee = view.clone();
-            let support_card = div()
+            let support_card = row()
                 .w_full()
-                .px(px(14.))
-                .py(px(10.))
-                .gap(px(14.))
-                .bg(t.surface)
-                .rounded(t.container_radius())
-                .flex()
-                .items_center()
+                .padding(14.0)
+                .gap(14.0)
                 .justify_between()
+                .center_y()
+                .fill(kit.c.layer_01)
+                .radius(kit.radius.md)
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.))
-                        .child(medium_text(t, "Support PistonPort"))
-                        .child(muted_text(
-                            t,
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(4.0)
+                        .child(medium(kit, "Support PistonPort"))
+                        .child(muted(
+                            kit,
                             "Enjoying Cars 3: Driven to Win on PC? Support ongoing development and updates.",
                         )),
                 )
-                .child(
-                    Button::new("support-coffee", "Buy Me a Coffee")
-                        .icon(LucideIcon::Coffee)
-                        .style(ButtonStyle::Secondary)
-                        .on_click(move |_, _, cx| {
-                            v_coffee.update(cx, |app, cx| app.open_coffee(cx));
-                        }),
-                );
+                .child(action(
+                    kit,
+                    "support-coffee",
+                    "Buy Me a Coffee",
+                    &icons::COFFEE,
+                    Some(Message::OpenCoffee),
+                    ButtonVariant::Neutral,
+                ));
 
-            div()
+            col()
+                .key("settings-system-content")
                 .w_full()
-                .flex()
-                .flex_col()
-                .gap(px(9.))
-                .child(source_card)
-                .child(update_card)
-                .child(diag_card)
-                .child(support_card)
+                .gap(12.0)
+                .child(source_card.key("source-card"))
+                .child(update_card.key("update-card"))
+                .child(diag_card.key("diag-card"))
+                .child(support_card.key("support-card"))
         }
     };
 
-    let scroll_id = match app.settings_tab {
+    let scroll_key = match app.settings_tab {
         SettingsTab::Graphics => "settings-graphics-scroll",
         SettingsTab::Upscaling => "settings-upscaling-scroll",
         SettingsTab::Gameplay => "settings-gameplay-scroll",
         SettingsTab::System => "settings-system-scroll",
     };
-
-    let v_reset = view.clone();
-    let v_save = view.clone();
-    let header_actions = div()
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .child(
-            Button::new("reset-settings", "Restore Defaults")
-                .icon(LucideIcon::RotateCcw)
-                .style(ButtonStyle::Secondary)
-                .disabled(disabled)
-                .on_click(move |_, _, cx| {
-                    v_reset.update(cx, |app, cx| app.reset_settings(cx));
-                }),
-        )
-        .child(
-            Button::new("save-settings", "Save Settings")
-                .icon(LucideIcon::Save)
-                .style(ButtonStyle::Primary)
-                .disabled(disabled)
-                .on_click(move |_, _, cx| {
-                    v_save.update(cx, |app, cx| app.commit(false, cx));
-                }),
-        );
-
-    page_frame(t, "settings-page", "Settings", header_actions)
+    let header_actions = row()
+        .gap(8.0)
+        .child(action(
+            kit,
+            "reset-settings",
+            "Restore Defaults",
+            &icons::RESET,
+            active.then_some(Message::ResetSettings),
+            ButtonVariant::Neutral,
+        ))
+        .child(action(
+            kit,
+            "save-settings",
+            "Save Settings",
+            &icons::SAVE,
+            active.then_some(Message::Save),
+            ButtonVariant::Contrast,
+        ));
+    page_frame(kit, "settings-page", "Settings", header_actions)
         .child(tab_bar)
         .child(
-            div().flex_1().min_h_0().child(
-                scroll_area(scroll_id).child(content.pr(px(14.)).pb(px(12.))),
-            ),
+            scroll(kit, scroll_key, content.pb(12.0)).transition(enter_only(
+                Transition::offset(0.0, 8.0).combined(Transition::opacity()),
+            )),
         )
 }
 
-fn control_columns(
-    action: impl IntoElement,
-    keyboard: impl IntoElement,
-    playstation: impl IntoElement,
-    xbox: impl IntoElement,
-) -> Div {
-    div()
+fn scroll(kit: &Kit, key: &str, content: El) -> El {
+    col()
+        .key(key.to_owned())
         .w_full()
-        .h(px(36.))
-        .px(px(10.))
-        .gap(px(12.))
-        .flex()
-        .items_center()
-        .child(div().flex_1().min_w_0().child(action))
-        .child(div().w(px(115.)).child(keyboard))
-        .child(div().w(px(203.)).child(playstation))
-        .child(div().w(px(147.)).child(xbox))
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .scroll_fade(
+            ScrollFade::feather(18.0).stops(&[(0.25, 0.16), (0.5, 0.5), (0.75, 0.84)]),
+        )
+        .child(content.pr(14.0))
+        .scroll_bar(kit)
 }
 
-fn controls(app: &Launcher, t: Theme, view: &Entity<Launcher>) -> Stateful<Div> {
-    let disabled = app.busy;
-    let v_reset = view.clone();
-    let v_save = view.clone();
-    let actions = div()
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .child(
-            Button::new("reset-controls", "Restore Defaults")
-                .icon(LucideIcon::RotateCcw)
-                .style(ButtonStyle::Secondary)
-                .disabled(disabled)
-                .on_click(move |_, _, cx| {
-                    v_reset.update(cx, |app, cx| app.reset_controls(cx));
-                }),
-        )
-        .child(
-            Button::new("save-controls", "Save Controls")
-                .icon(LucideIcon::Save)
-                .style(ButtonStyle::Primary)
-                .disabled(disabled)
-                .on_click(move |_, _, cx| {
-                    v_save.update(cx, |app, cx| app.commit(false, cx));
-                }),
-        );
+fn control_columns(action: El, keyboard: El, playstation: El, xbox: El) -> El {
+    row()
+        .w_full()
+        .center_y()
+        .h(35.0)
+        .gap(12.0)
+        .px(10.0)
+        .child(el().grow(1.0).min_w(0.0).child(action))
+        .child(el().w(115.0).child(keyboard))
+        .child(el().w(203.0).child(playstation))
+        .child(el().w(147.0).child(xbox))
+}
 
+fn controls(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
+    let active = !app.busy;
+    let actions = row()
+        .gap(8.0)
+        .child(action(
+            kit,
+            "reset-controls",
+            "Restore Defaults",
+            &icons::RESET,
+            active.then_some(Message::Reset),
+            ButtonVariant::Neutral,
+        ))
+        .child(action(
+            kit,
+            "save-controls",
+            "Save Controls",
+            &icons::SAVE,
+            active.then_some(Message::Save),
+            ButtonVariant::Neutral,
+        ));
     let headings = control_columns(
-        medium_text(t, "Action"),
-        medium_text(t, "Keyboard"),
-        medium_text(t, "DualShock"),
-        medium_text(t, "Xbox Controller"),
+        medium(kit, "Action"),
+        medium(kit, "Keyboard"),
+        medium(kit, "DualShock"),
+        medium(kit, "Xbox Controller"),
     )
-    .pr(px(24.))
-    .bg(t.surface)
-    .rounded(t.element_radius());
-
+    .pr(24.0)
+    .fill(kit.c.layer_01);
     let steer = control_columns(
-        body_text(t, "Steer"),
-        body_text(t, "A / D"),
-        div()
-            .flex()
-            .items_center()
-            .gap(px(7.))
-            .child(art_box(Some(&app.assets.dualshock_stick), 21., 21.))
-            .child(body_text(t, "Left Stick")),
-        div()
-            .flex()
-            .items_center()
-            .gap(px(7.))
-            .child(art_box(Some(&app.assets.xbox_stick), 21., 21.))
-            .child(body_text(t, "Left Stick")),
+        body(kit, "Steer"),
+        body(kit, "A / D"),
+        row()
+            .gap(7.0)
+            .center_y()
+            .child(art(
+                app.assets.as_ref().map(|a| &a.dualshock_stick),
+                21.0,
+                21.0,
+            ))
+            .child(body(kit, "Left Stick")),
+        row()
+            .gap(7.0)
+            .center_y()
+            .child(art(app.assets.as_ref().map(|a| &a.xbox_stick), 21.0, 21.0))
+            .child(body(kit, "Left Stick")),
     );
-
-    let pad_labels: Vec<String> = DEFAULT_PAD.iter().map(|p| p.label.to_owned()).collect();
-    let mut list = div().w_full().flex().flex_col().gap(px(2.)).child(steer);
-
+    let mut list = col().w_full().child(steer);
     for (index, input) in DEFAULT_PAD.iter().enumerate() {
         let assigned = app.pad[index];
         let mapped = DEFAULT_PAD
             .iter()
             .position(|p| *p == assigned)
             .unwrap_or(index);
-        let v_map = view.clone();
-        let select = dropdown_box(
-            ("pad-map", index),
-            147.,
-            pad_labels.clone(),
-            Some(mapped),
-            disabled,
-            move |idx, _, cx| {
-                if let Some(&pad) = DEFAULT_PAD.get(idx) {
-                    v_map.update(cx, |app, cx| app.map_pad(index, pad, cx));
-                }
-            },
+        let dualshock = app.assets.as_ref().map(|a| &a.dualshock[mapped]);
+        let xbox = app.assets.as_ref().map(|a| &a.xbox[mapped]);
+        let select = selection(
+            &format!("pad-{}", input.virtual_button),
+            input.action,
+            assigned.label,
+            DEFAULT_PAD.iter().map(|p| (*p, p.label.into())).collect(),
+            147.0,
+            Placement::BottomStart,
+            app,
+            kit,
+            overlays,
+            move |pad| Message::Map(index, pad),
         );
-        list = list.child(control_columns(
-            body_text(t, input.action),
-            body_text(t, input.key),
-            div()
-                .flex()
-                .items_center()
-                .gap(px(7.))
-                .child(art_box(Some(&app.assets.dualshock[mapped]), 21., 21.))
-                .child(select),
-            div()
-                .flex()
-                .items_center()
-                .gap(px(7.))
-                .child(art_box(Some(&app.assets.xbox[mapped]), 21., 21.))
-                .child(body_text(t, XBOX_LABELS[mapped])),
-        ));
+        list = list.child(
+            control_columns(
+                body(kit, input.action),
+                body(kit, input.key),
+                row()
+                    .gap(7.0)
+                    .center_y()
+                    .child(art(dualshock, 21.0, 21.0))
+                    .child(select),
+                row()
+                    .gap(7.0)
+                    .center_y()
+                    .child(art(xbox, 21.0, 21.0))
+                    .child(body(kit, XBOX_LABELS[mapped])),
+            )
+            .key(input.virtual_button),
+        );
     }
-
-    page_frame(t, "controls-page", "Controls", actions)
+    page_frame(kit, "controls-page", "Controls", actions)
         .child(headings)
-        .child(
-            div()
-                .flex_1()
-                .min_h_0()
-                .child(scroll_area("controls-scroll").child(list.pr(px(14.)).pb(px(12.)))),
-        )
+        .child(scroll(kit, "controls-scroll", list))
 }
 
-fn save_row(
-    app: &Launcher,
-    t: Theme,
-    view: &Entity<Launcher>,
-    slot: &Slot,
-    detail: &str,
-) -> Div {
+fn save_row(app: &App, kit: &Kit, slot: &Slot, detail: &str) -> El {
     let label = if slot.id == "default" {
         "Use My Progress"
     } else {
         "Use Save"
     };
-    let control: AnyElement = if app.selected.id == slot.id {
-        Badge::new("Active", Tone::Positive).into_any_element()
+    let control = if app.selected.id == slot.id {
+        row()
+            .key(format!("active-save-{}", slot.id))
+            .center_y()
+            .gap(6.0)
+            .child(rune::icon(&icons::CHECK, 15.0).color(kit.c.success.fg))
+            .child(medium(kit, "Active").color(kit.c.success.fg))
+            .transition(enter_only(
+                Transition::scale(0.94).combined(Transition::opacity()),
+            ))
     } else {
-        let slot_sel = slot.clone();
-        let v = view.clone();
-        Button::new(SharedString::from(format!("use-save-{}", slot.id)), label)
-            .icon(LucideIcon::Check)
-            .style(ButtonStyle::Secondary)
-            .disabled(app.busy)
-            .on_click(move |_, _, cx| {
-                let s = slot_sel.clone();
-                v.update(cx, |app, cx| app.select_slot(s, cx));
-            })
-            .into_any_element()
+        action(
+            kit,
+            &format!("use-save-{}", slot.id),
+            label,
+            &icons::CHECK,
+            (!app.busy).then_some(Message::SelectSlot(slot.clone())),
+            ButtonVariant::Neutral,
+        )
+        .transition(enter_only(
+            Transition::scale(0.94).combined(Transition::opacity()),
+        ))
     };
-
-    let mut info = div()
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .gap(px(3.))
-        .child(medium_text(
-            t,
-            slot.label
-                .strip_suffix(" (Built-In)")
-                .unwrap_or(&slot.label)
-                .to_owned(),
-        ));
+    let mut info = col().gap(3.0).grow(1.0).min_w(0.0).child(medium(
+        kit,
+        slot.label
+            .strip_suffix(" (Built-In)")
+            .unwrap_or(&slot.label),
+    ));
     if !detail.is_empty() {
-        info = info.child(muted_text(t, detail.to_owned()));
+        info = info.child(muted(kit, detail));
     }
-
-    let slot_exp = slot.clone();
-    let v_exp = view.clone();
-    let export = Button::new(SharedString::from(format!("export-save-{}", slot.id)), "Export…")
-        .icon(LucideIcon::Save)
-        .style(ButtonStyle::Ghost)
-        .disabled(app.busy)
-        .on_click(move |_, _, cx| {
-            let s = slot_exp.clone();
-            v_exp.update(cx, |app, cx| app.export_save(s, cx));
-        });
-
-    div()
+    let export = action(
+        kit,
+        &format!("export-save-{}", slot.id),
+        "Export…",
+        &icons::SAVE,
+        (!app.busy).then_some(Message::ExportSave(slot.clone())),
+        ButtonVariant::GhostMuted,
+    );
+    row()
+        .key(format!("save-row-{}", slot.id))
         .w_full()
-        .px(px(16.))
-        .py(px(12.))
-        .gap(px(12.))
-        .bg(t.surface)
-        .rounded(t.container_radius())
-        .flex()
-        .items_center()
+        .px(16.0)
+        .py(12.0)
+        .gap(12.0)
+        .center_y()
+        .fill(kit.c.layer_01)
+        .radius(kit.radius.md)
+        .transition(Transition::offset(0.0, 6.0).combined(Transition::opacity()))
         .child(info)
         .child(export)
         .child(control)
 }
 
-fn saves(app: &Launcher, t: Theme, view: &Entity<Launcher>) -> Stateful<Div> {
-    let mut list = div().w_full().flex().flex_col().gap(px(7.));
+fn saves(app: &App, kit: &Kit) -> El {
+    let mut list = col().w_full().gap(7.0);
     if let Some(slot) = app.slots.iter().find(|slot| slot.id == "default") {
-        list = list.child(save_row(
-            app,
-            t,
-            view,
-            slot,
-            "Start or continue your own game.",
-        ));
+        list = list.child(save_row(app, kit, slot, "Start or continue your own game."));
     }
-    list = list.child(div().pt(px(9.)).child(section_heading(t, "Built-In Save")));
+    list = list.child(col().pt(9.0).child(medium(kit, "Built-In Save")));
     for slot in app.slots.iter().filter(|slot| slot.is_builtin()) {
         list = list.child(save_row(
             app,
-            t,
-            view,
+            kit,
             slot,
             "All Characters Unlocked · 136 / 136 Skill Checks · 22 / 22 Trophies",
         ));
@@ -1575,137 +1725,123 @@ fn saves(app: &Launcher, t: Theme, view: &Entity<Launcher>) -> Stateful<Div> {
         .filter(|slot| slot.id != "default" && !slot.is_builtin())
         .peekable();
     if imported.peek().is_some() {
-        list = list.child(div().pt(px(9.)).child(section_heading(t, "Imported Saves")));
+        list = list.child(col().pt(9.0).child(medium(kit, "Imported Saves")));
         for slot in imported {
-            list = list.child(save_row(app, t, view, slot, ""));
+            list = list.child(save_row(app, kit, slot, ""));
         }
     }
-
-    let v_import = view.clone();
-    let import_btn = Button::new("import-save", "Import Save…")
-        .icon(LucideIcon::Upload)
-        .style(ButtonStyle::Primary)
-        .disabled(app.busy)
-        .on_click(move |_, _, cx| {
-            v_import.update(cx, |app, cx| app.choose(Picker::Save, cx));
-        });
-
-    page_frame(t, "saves-page", "Saves", import_btn).child(
-        div()
-            .flex_1()
-            .min_h_0()
-            .child(scroll_area("saves-scroll").child(list.pr(px(14.)).pb(px(12.)))),
+    page_frame(
+        kit,
+        "saves-page",
+        "Saves",
+        action(
+            kit,
+            "import-save",
+            "Import Save…",
+            &icons::UPLOAD,
+            (!app.busy).then_some(Message::Pick(Picker::Save)),
+            ButtonVariant::Contrast,
+        ),
     )
+    .child(scroll(kit, "saves-scroll", list))
 }
 
-fn trophies(app: &Launcher, t: Theme) -> Stateful<Div> {
-    const STATUS_WIDTH: f32 = 102.;
+fn trophies(app: &App, kit: &Kit) -> El {
+    const STATUS_WIDTH: f32 = 102.0;
     let valid_slot = app.slots.contains(&app.selected);
     let summary = match &app.trophies.catalog {
         Some(Ok(rows)) if valid_slot => {
             let unlocked = rows
                 .iter()
-                .filter(|tr| app.trophies.unlocked.contains(&tr.id))
+                .filter(|t| app.trophies.unlocked.contains(&t.id))
                 .count();
             format!("{unlocked} / {} Unlocked", rows.len())
         }
         _ => String::new(),
     };
-    let mut summary_el = div()
-        .w(px(150.))
-        .flex()
-        .items_center()
-        .justify_end();
+    let mut summary_el = row().w(150.0).justify_end().center_y();
     if !summary.is_empty() {
-        summary_el = summary_el.child(body_text(t, summary));
+        summary_el = summary_el.child(
+            body(kit, summary)
+                .key("trophies-summary")
+                .transition(Transition::none()),
+        );
     }
-
-    let page = page_frame(t, "trophies-page", "Trophies", summary_el)
-        .child(muted_text(t, app.selected.label.clone()));
-
+    let page = page_frame(kit, "trophies-page", "Trophies", summary_el)
+        .child(muted(kit, &app.selected.label));
     if !valid_slot {
-        return page
-            .child(body_text(t, "This save slot could not be found.").text_color(t.danger));
+        return page.child(body(kit, "This save slot could not be found.").color(kit.c.danger.fg));
     }
-
     match &app.trophies.catalog {
         Some(Ok(rows)) => {
-            let headings = div()
-                .w_full()
-                .h(px(32.))
-                .pl(px(10.))
-                .pr(px(24.))
-                .gap(px(12.))
-                .bg(t.surface)
-                .rounded(t.element_radius())
-                .flex()
-                .items_center()
-                .child(div().flex_none().w(px(36.)))
-                .child(medium_text(t, "Trophy").flex_1())
-                .child(medium_text(t, "Tier").w(px(100.)))
-                .child(medium_text(t, "Status").w(px(STATUS_WIDTH)));
-
-            let list = div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .children(rows.iter().map(|tr| {
-                    let unlocked = app.trophies.unlocked.contains(&tr.id);
-                    let tier = match tr.tier {
-                        Tier::Platinum => "Platinum",
-                        Tier::Gold => "Gold",
-                        Tier::Silver => "Silver",
-                        Tier::Bronze => "Bronze",
-                    };
-                    let ink = parse_hex_color(tier_color(tr.tier), t.text);
-                    let (status, status_icon, status_color) = if unlocked {
-                        ("Unlocked", LucideIcon::Check, t.success())
+            let headings = row()
+                .gap(12.0)
+                .pl(10.0)
+                .pr(24.0)
+                .h(32.0)
+                .center_y()
+                .fill(kit.c.layer_01)
+                .child(el().w(36.0))
+                .child(medium(kit, "Trophy").grow(1.0))
+                .child(medium(kit, "Tier").w(100.0))
+                .child(medium(kit, "Status").w(STATUS_WIDTH));
+            let list = col().w_full().children(rows.iter().map(|t| {
+                let unlocked = app.trophies.unlocked.contains(&t.id);
+                let tier = match t.tier {
+                    Tier::Platinum => "Platinum",
+                    Tier::Gold => "Gold",
+                    Tier::Silver => "Silver",
+                    Tier::Bronze => "Bronze",
+                };
+                let ink = rune::color::hex(tier_color(t.tier)).unwrap_or(kit.c.text_base);
+                let (status, status_icon, status_color) = if unlocked {
+                    ("Unlocked", &icons::CHECK, kit.c.success.fg)
+                } else {
+                    ("Locked", &icons::LOCK, kit.c.text_muted)
+                };
+                row()
+                    .key(format!("trophy-{}", t.id))
+                    .w_full()
+                    .gap(12.0)
+                    .center_y()
+                    .px(10.0)
+                    .py(6.0)
+                    .child(art(t.icon.as_ref(), 36.0, 36.0).opacity(if unlocked {
+                        1.0
                     } else {
-                        ("Locked", LucideIcon::Lock, t.muted)
-                    };
-                    div()
-                        .w_full()
-                        .px(px(10.))
-                        .py(px(6.))
-                        .gap(px(12.))
-                        .flex()
-                        .items_center()
-                        .child(
-                            art_box(tr.icon.as_ref(), 36., 36.)
-                                .opacity(if unlocked { 1.0 } else { 0.5 }),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .gap(px(3.))
-                                .child(medium_text(t, tr.name.clone()))
-                                .child(muted_text(t, tr.detail.clone())),
-                        )
-                        .child(body_text(t, tier).text_color(ink).w(px(100.)))
-                        .child(
-                            div()
-                                .w(px(STATUS_WIDTH))
-                                .flex()
-                                .items_center()
-                                .gap(px(6.))
-                                .child(Icon::from(status_icon).draw(15., status_color))
-                                .child(body_text(t, status).text_color(status_color)),
-                        )
-                }));
-
+                        0.5
+                    }))
+                    .child(
+                        col()
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .gap(3.0)
+                            .child(medium(kit, &t.name))
+                            .child(muted(kit, &t.detail)),
+                    )
+                    .child(body(kit, tier).color(ink).w(100.0))
+                    .child(
+                        row()
+                            .w(STATUS_WIDTH)
+                            .gap(6.0)
+                            .center_y()
+                            .child(
+                                rune::icon(status_icon, 15.0)
+                                    .color(status_color)
+                                    .a11y_hidden(),
+                            )
+                            .child(body(kit, status).color(status_color)),
+                    )
+            }));
             page.child(headings).child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .child(scroll_area("trophies-scroll").child(list.pr(px(14.)).pb(px(12.)))),
+                scroll(kit, "trophies-scroll", list).transition(enter_only(
+                    Transition::offset(0.0, 8.0).combined(Transition::opacity()),
+                )),
             )
         }
         Some(Err(error)) => page
-            .child(body_text(t, "Could Not Load Trophies").text_color(t.danger))
-            .child(muted_text(t, error.clone())),
-        None => page.child(muted_text(t, "Loading Trophies…")),
+            .child(body(kit, "Could Not Load Trophies").color(kit.c.danger.fg))
+            .child(muted(kit, error)),
+        None => page.child(muted(kit, "Loading Trophies…")),
     }
 }
