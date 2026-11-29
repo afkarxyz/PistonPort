@@ -434,7 +434,7 @@ pub fn scroll_area(theme: &Theme, key: &str, content: El) -> El {
         .scroll_fade(
             ScrollFade::feather(18.0).stops(&[(0.25, 0.16), (0.5, 0.5), (0.75, 0.84)]),
         )
-        .child(content.pr(14.0))
+        .child(content)
         .scroll_bar(&theme.kit)
 }
 

@@ -1520,7 +1520,7 @@ fn controls(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
     }
     page_frame(kit, "controls-page", "Controls", actions)
         .child(headings)
-        .child(scroll(kit, "controls-scroll", list))
+        .child(scroll(kit, "controls-scroll", list.pr(14.0)))
 }
 
 fn save_row(app: &App, kit: &Kit, slot: &Slot, detail: &str) -> El {
@@ -1711,7 +1711,7 @@ fn trophies(app: &App, kit: &Kit) -> El {
                     )
             }));
             page.child(headings).child(
-                scroll(kit, "trophies-scroll", list).transition(enter_only(
+                scroll(kit, "trophies-scroll", list.pr(14.0)).transition(enter_only(
                     Transition::offset(0.0, 8.0).combined(Transition::opacity()),
                 )),
             )
