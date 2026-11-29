@@ -131,12 +131,12 @@ impl Theme {
             icon: rgba(0xa1caffff),
         };
 
-        // Astryx Neutral corner radii (inner 6, element 10, container 12)
-        kit.radius.xs = 6.0;
-        kit.radius.sm = 8.0;
-        kit.radius.md = 10.0;
-        kit.radius.lg = 12.0;
-        kit.radius.xl = 14.0;
+        // Crisp uniform corner radii matching card backgrounds (no oversized capsule pills)
+        kit.radius.xs = 4.0;
+        kit.radius.sm = 6.0;
+        kit.radius.md = 8.0;
+        kit.radius.lg = 8.0;
+        kit.radius.xl = 8.0;
 
         // Flat Astryx neutral buttons & Lucide glyphs for all rune-kit controls
         kit.elevation.button_neutral = Vec::new();
