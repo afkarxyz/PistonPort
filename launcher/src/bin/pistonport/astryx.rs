@@ -14,9 +14,11 @@ use rune_kit::{
 
 pub use rune_kit::Placement;
 
+use crate::icons;
+
 /// Astryx Neutral Dark theme wrapping `rune_kit::Kit`.
 pub struct Theme {
-    pub kit: Kit,
+    kit: Kit,
     pub danger_solid: Color,
     pub danger_hover: Color,
     pub danger_press: Color,
@@ -52,25 +54,51 @@ impl Theme {
         kit.c.layer_03 = rgba(0x3a3a3aff);
         kit.c.layer_04 = rgba(0x525252ff);
         kit.c.bg_button_neutral = rgba(0x303030ff);
+        kit.c.bg_inverse = rgba(0xf1f1f1ff);
         kit.c.bg_contrast = rgba(0xf1f1f1ff);
         kit.c.bg_accent = rgba(0xf1f1f1ff);
         kit.c.bg_icon_button_contrast = rgba(0xf1f1f1ff);
+        kit.c.submit_fg = rgba(0x111111ff);
+        kit.c.submit_icon = rgba(0x111111ff);
         kit.c.knob = rgba(0x262626ff);
         kit.c.knob_on = rgba(0x262626ff);
         kit.c.text_base = rgba(0xffffffff);
         kit.c.text_muted = rgba(0x9e9e9eff);
         kit.c.text_faint = rgba(0x737373ff);
+        kit.c.text_inverse = rgba(0x111111ff);
         kit.c.text_contrast = rgba(0x111111ff);
         kit.c.text_accent = rgba(0xf1f1f1ff);
+        kit.c.text_strong = rgba(0xffffffff);
+        kit.c.text_weak = rgba(0x9e9e9eff);
+        kit.c.text_invert_strong = rgba(0x111111ff);
+        kit.c.std_text = rgba(0xffffffff);
         kit.c.icon_base = rgba(0xffffffff);
         kit.c.icon_muted = rgba(0x9e9e9eff);
         kit.c.icon_faint = rgba(0x737373ff);
+        kit.c.icon_weaker = rgba(0x9e9e9eff);
+        kit.c.icon_inverse = rgba(0x111111ff);
         kit.c.icon_contrast = rgba(0x111111ff);
         kit.c.icon_accent = rgba(0xf1f1f1ff);
+        kit.c.std_icon = rgba(0x9e9e9eff);
+        kit.c.std_icon_invert = rgba(0x111111ff);
+        kit.c.std_icon_strong = rgba(0xffffffff);
         kit.c.border_muted = rgba(0xffffff1a);
         kit.c.border_base = rgba(0xffffff24);
         kit.c.border_strong = rgba(0x525252ff);
         kit.c.border_focus = rgba(0xf1f1f1ff);
+        kit.c.border_weak = rgba(0xffffff1a);
+        kit.c.border_hover = rgba(0xffffff33);
+        kit.c.border_active = rgba(0xf1f1f1ff);
+        kit.c.border_disabled = rgba(0xffffff14);
+        kit.c.std_border = rgba(0xffffff24);
+        kit.c.surface_base = rgba(0x262626ff);
+        kit.c.surface_weak = rgba(0x262626ff);
+        kit.c.surface_hover = rgba(0x303030ff);
+        kit.c.surface_raised = rgba(0x262626ff);
+        kit.c.surface_raised_base = rgba(0x262626ff);
+        kit.c.surface_raised_hover = rgba(0x303030ff);
+        kit.c.surface_float = rgba(0xf1f1f1ff);
+        kit.c.surface_disabled = rgba(0x1f1f1fff);
         kit.c.hover = rgba(0xffffff0d);
         kit.c.pressed = rgba(0xffffff1a);
         kit.c.contrast_hover = rgba(0x0000001a);
@@ -108,6 +136,14 @@ impl Theme {
         kit.radius.sm = 8.0;
         kit.radius.md = 10.0;
         kit.radius.lg = 12.0;
+        kit.radius.xl = 14.0;
+
+        // Flat Astryx neutral buttons & Lucide glyphs for all rune-kit controls
+        kit.elevation.button_neutral = Vec::new();
+        kit.glyph.chevron_down = &icons::CHEVRON_DOWN;
+        kit.glyph.chevron_up = &icons::CHEVRON_UP;
+        kit.glyph.check_small = &icons::CHECK;
+        kit.glyph.close = &icons::CLOSE;
 
         // Astryx Neutral Dark Switch geometry & flat look (40x24 track, circular dark surface knob)
         let sw = SwitchMetrics {
@@ -400,6 +436,24 @@ pub fn scroll_area(theme: &Theme, key: &str, content: El) -> El {
         )
         .child(content.pr(14.0))
         .scroll_bar(&theme.kit)
+}
+
+/// Astryx-styled toast card container (container radius 12, layer_01, border_muted).
+pub fn toast_shell(theme: &Theme, id: u64, title: String, description: String) -> El {
+    let c = &theme.kit.c;
+    let r = theme.kit.radius.lg;
+    col()
+        .key(format!("toast-{id}"))
+        .role("status")
+        .label(title)
+        .description(description)
+        .max_w(360.0)
+        .padding(12.0)
+        .gap(10.0)
+        .radius(r)
+        .clip_rounded(r)
+        .fill(c.layer_01)
+        .border(1.0, c.border_muted)
 }
 
 /// Astryx-styled wrapper around `rune_kit::ToastRegion`.

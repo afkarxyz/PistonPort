@@ -242,12 +242,7 @@ fn caption(kit: &Kit, key: &str, label: &str, glyph: &'static Icon, message: Mes
 }
 
 pub fn view(app: &App, _: &mut Cx<App>) -> El {
-    let mut kit = Kit::neutral_dark();
-    kit.kit.elevation.button_neutral = Vec::new();
-    kit.kit.glyph.chevron_down = &icons::CHEVRON_DOWN;
-    kit.kit.glyph.chevron_up = &icons::CHEVRON_UP;
-    kit.kit.glyph.check_small = &icons::CHECK;
-    kit.kit.glyph.close = &icons::CLOSE;
+    let kit = Kit::neutral_dark();
     let mut overlays = Vec::new();
     let assets = app.assets.as_ref();
     let brand = row()
@@ -431,19 +426,7 @@ fn toast_card(app: &App, kit: &Kit, notice: &ToastNotice) -> El {
         .child(el().key("icon").size(16.0, 20.0).center().child(lead).a11y_hidden())
         .child(content)
         .child(close);
-    let mut root = col()
-        .key(format!("toast-{id}"))
-        .role("status")
-        .label(notice.title.clone())
-        .description(described)
-        .max_w(360.0)
-        .padding(12.0)
-        .gap(10.0)
-        .radius(8.0)
-        .clip_rounded(8.0)
-        .fill(c.layer_01)
-        .border(1.0, c.border_muted)
-        .child(top);
+    let mut root = astryx::toast_shell(kit, id, notice.title.clone(), described).child(top);
     if notice.crash_action && !app.busy {
         let action_btn = piston_button(
             kit,
