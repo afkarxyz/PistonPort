@@ -75,7 +75,7 @@ def stage_licenses(runtime):
         if file.is_file() and "LICENSE" in file.name.upper():
             copy(file, licenses / ("pyelftools-" + file.name))
     cargo_licenses(licenses / "PKG-reader", project / "pkg/Cargo.toml")
-    cargo_licenses(licenses / "Rust-launcher", repo / "launcher-rust/pistonport/Cargo.toml", ("+1.99.1",))
+    cargo_licenses(licenses / "Rust-launcher", repo / "launcher-rust/pistonport/Cargo.toml", ("+1.100.1",))
 
 
 def stage(runtime):
