@@ -202,13 +202,10 @@ pub fn button<S: 'static>(
         Variant::Ghost => ButtonVariant::GhostMuted,
         Variant::Destructive => ButtonVariant::Danger,
     };
-    let rk_size = match size {
-        Size::Regular => ControlSize::Large,
-        Size::Large => ControlSize::ExtraLarge,
-    };
+    let _ = size;
     let mut btn = Button::new(label)
         .variant(rk_variant)
-        .control_size(rk_size)
+        .control_size(ControlSize::Large)
         .state(if disabled { State::Disabled } else { State::Rest });
     if let Some(ic) = glyph {
         btn = btn.icon(ic);
