@@ -370,7 +370,7 @@ pub fn view(app: &App, _: &mut Cx<App>) -> El {
         .child(header)
         .child(page);
     if app.page != Page::Welcome {
-        shell = shell.child(footer(app, &kit, &mut overlays));
+        shell = shell.child(footer(app, &kit));
     }
     if let Some(notice) = &app.toast {
         overlays.push(astryx::toast_region(&kit, toast_card(app, &kit, notice)));
@@ -533,7 +533,7 @@ fn garage(app: &App, kit: &Kit) -> El {
     page.child(stage)
 }
 
-fn footer(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
+fn footer(app: &App, kit: &Kit) -> El {
     let frame = row()
         .key("footer")
         .h(74.0)
@@ -563,31 +563,7 @@ fn footer(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
                 app.settings.mode
             ),
         ));
-    let mut frame = frame.child(status);
-    if app.page == Page::Trophies {
-        let slot = selection(
-            "save-slot",
-            "Save Slot",
-            &app.selected.label,
-            app.slots
-                .iter()
-                .map(|slot| (slot.clone(), slot.label.clone()))
-                .collect(),
-            240.0,
-            Placement::TopEnd,
-            app,
-            kit,
-            overlays,
-            Message::SelectSlot,
-        );
-        frame = frame.child(
-            row()
-                .center_y()
-                .gap(10.0)
-                .child(muted(kit, "Save Slot"))
-                .child(slot),
-        );
-    }
+    let frame = frame.child(status);
     let play_action = if app.playing {
         let label = if app.stopping { "Stopping…" } else { "Stop" };
         astryx::button(
