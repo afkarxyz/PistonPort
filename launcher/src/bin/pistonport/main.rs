@@ -99,6 +99,8 @@ enum Message {
     KeyboardHints(bool),
     Volume(u16),
     Map(usize, Pad),
+    MapKey(usize, String),
+    MapSteerKey(bool, String),
     Reset,
     ResetSettings,
     Save,
@@ -165,6 +167,9 @@ struct App {
     backdrop_timer_gen: u64,
     backdrop_loading: bool,
     pad: [Pad; 15],
+    key_steer_left: String,
+    key_steer_right: String,
+    key_map: [String; 15],
     slots: Vec<Slot>,
     selected: Slot,
     trophies: TrophyPage,
@@ -214,6 +219,8 @@ impl App {
                     crash_action: false,
                 })
             });
+        let (key_steer_left, key_steer_right, key_map) =
+            load_key_bindings(&paths.profile.join("keyboard.map"));
         let mut app = Self {
             settings: Settings::load(&paths.profile),
             hardware: HardwareInfo::default(),
@@ -222,6 +229,9 @@ impl App {
             installing_update: false,
             playing_flag: Arc::new(AtomicBool::new(false)),
             pad: load_bindings(&paths.profile.join("controller.map")),
+            key_steer_left,
+            key_steer_right,
+            key_map,
             page: Page::Welcome,
             settings_tab: SettingsTab::Graphics,
             source: TextEdit::new(&source),
@@ -582,6 +592,9 @@ impl App {
         let paths = self.paths.clone();
         let settings = self.settings.clone();
         let pad = self.pad;
+        let key_steer_left = self.key_steer_left.clone();
+        let key_steer_right = self.key_steer_right.clone();
+        let key_map = self.key_map.clone();
         self.background(move || {
             let result = (|| {
                 let inspection = if !source.is_empty() && (changed_source || play) {
@@ -594,6 +607,11 @@ impl App {
                 let map_file = paths.profile.join("controller.map");
                 if profile::read(&map_file) != map {
                     profile::write(&map_file, &map).map_err(|e| e.to_string())?;
+                }
+                let kmap = key_bindings_value(&key_steer_left, &key_steer_right, &key_map);
+                let kmap_file = paths.profile.join("keyboard.map");
+                if profile::read(&kmap_file) != kmap {
+                    profile::write(&kmap_file, &kmap).map_err(|e| e.to_string())?;
                 }
                 if changed_source || !paths.profile.join("game-folder.txt").exists() {
                     profile::write(&paths.profile.join("game-folder.txt"), &source)
@@ -886,8 +904,51 @@ impl App {
                 }
                 self.dirty();
             }
+            Message::MapKey(index, key) if !self.busy => {
+                if index < 15 && sdl_of_key(&key).is_some() {
+                    let prev = self.key_map[index].clone();
+                    if prev != key {
+                        if self.key_steer_left == key {
+                            self.key_steer_left = prev;
+                        } else if self.key_steer_right == key {
+                            self.key_steer_right = prev;
+                        } else if let Some(other) = self.key_map.iter().position(|k| *k == key) {
+                            self.key_map[other] = prev;
+                        }
+                        self.key_map[index] = key;
+                        self.dirty();
+                    }
+                }
+            }
+            Message::MapSteerKey(right, key) if !self.busy => {
+                if sdl_of_key(&key).is_some() {
+                    let prev = if right {
+                        self.key_steer_right.clone()
+                    } else {
+                        self.key_steer_left.clone()
+                    };
+                    if prev != key {
+                        if right && self.key_steer_left == key {
+                            self.key_steer_left = prev;
+                        } else if !right && self.key_steer_right == key {
+                            self.key_steer_right = prev;
+                        } else if let Some(other) = self.key_map.iter().position(|k| *k == key) {
+                            self.key_map[other] = prev;
+                        }
+                        if right {
+                            self.key_steer_right = key;
+                        } else {
+                            self.key_steer_left = key;
+                        }
+                        self.dirty();
+                    }
+                }
+            }
             Message::Reset if !self.busy => {
                 self.pad = DEFAULT_PAD;
+                self.key_steer_left = "A".to_owned();
+                self.key_steer_right = "D".to_owned();
+                self.key_map = default_key_map();
                 self.dirty();
             }
             Message::ResetSettings if !self.busy => {
@@ -1158,6 +1219,10 @@ impl App {
                 self.playing_flag.store(false, Ordering::Relaxed);
                 self.settings = Settings::load(&self.paths.profile);
                 self.pad = load_bindings(&self.paths.profile.join("controller.map"));
+                let (sl, sr, km) = load_key_bindings(&self.paths.profile.join("keyboard.map"));
+                self.key_steer_left = sl;
+                self.key_steer_right = sr;
+                self.key_map = km;
                 (self.slots, self.selected) = profile::slots(&self.paths.profile);
                 self.refresh_trophy_progress();
                 if was_stopping {
@@ -1268,6 +1333,82 @@ fn load_bindings(file: &std::path::Path) -> [Pad; 15] {
         }
     }
     mapping
+}
+
+const KEY_CHOICES: &[(&str, &str)] = &[
+    ("A", "A"), ("B", "B"), ("C", "C"), ("D", "D"), ("E", "E"), ("F", "F"), ("G", "G"),
+    ("H", "H"), ("I", "I"), ("J", "J"), ("K", "K"), ("L", "L"), ("M", "M"), ("N", "N"),
+    ("O", "O"), ("P", "P"), ("Q", "Q"), ("R", "R"), ("S", "S"), ("T", "T"), ("U", "U"),
+    ("V", "V"), ("W", "W"), ("X", "X"), ("Y", "Y"), ("Z", "Z"),
+    ("0", "0"), ("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"),
+    ("5", "5"), ("6", "6"), ("7", "7"), ("8", "8"), ("9", "9"),
+    ("Up", "Up"), ("Down", "Down"), ("Left", "Left"), ("Right", "Right"),
+    ("Space", "Space"), ("Left Shift", "Left Shift"), ("Right Shift", "Right Shift"),
+    ("Left Ctrl", "Left Ctrl"), ("Right Ctrl", "Right Ctrl"), ("Left Alt", "Left Alt"),
+    ("Enter", "Return"), ("Esc", "Escape"), ("Tab", "Tab"), ("Backspace", "Backspace"),
+];
+
+fn sdl_of_key(label: &str) -> Option<&'static str> {
+    KEY_CHOICES
+        .iter()
+        .find(|(l, _)| l.eq_ignore_ascii_case(label))
+        .map(|(_, sdl)| *sdl)
+}
+
+fn label_of_sdl(sdl: &str) -> Option<&'static str> {
+    KEY_CHOICES
+        .iter()
+        .find(|(l, s)| s.eq_ignore_ascii_case(sdl) || l.eq_ignore_ascii_case(sdl))
+        .map(|(l, _)| *l)
+}
+
+fn default_key_map() -> [String; 15] {
+    std::array::from_fn(|i| DEFAULT_PAD[i].key.to_owned())
+}
+
+fn load_key_bindings(file: &std::path::Path) -> (String, String, [String; 15]) {
+    let mut sl = "A".to_owned();
+    let mut sr = "D".to_owned();
+    let mut km = default_key_map();
+    for (vbtn, sdl_key) in profile::read(file)
+        .split(',')
+        .filter_map(|s| s.split_once('='))
+    {
+        let vbtn = vbtn.trim();
+        let Some(label) = label_of_sdl(sdl_key.trim()) else {
+            continue;
+        };
+        if vbtn == "move_left" {
+            sl = label.to_owned();
+        } else if vbtn == "move_right" {
+            sr = label.to_owned();
+        } else if let Some(index) = DEFAULT_PAD.iter().position(|pad| pad.virtual_button == vbtn) {
+            km[index] = label.to_owned();
+        }
+    }
+    (sl, sr, km)
+}
+
+fn key_bindings_value(sl: &str, sr: &str, km: &[String; 15]) -> String {
+    let mut parts = Vec::new();
+    if sl != "A"
+        && let Some(sdl) = sdl_of_key(sl)
+    {
+        parts.push(format!("move_left={sdl}"));
+    }
+    if sr != "D"
+        && let Some(sdl) = sdl_of_key(sr)
+    {
+        parts.push(format!("move_right={sdl}"));
+    }
+    for (default, assigned) in DEFAULT_PAD.iter().zip(km) {
+        if default.key != assigned
+            && let Some(sdl) = sdl_of_key(assigned)
+        {
+            parts.push(format!("{}={sdl}", default.virtual_button));
+        }
+    }
+    parts.join(",")
 }
 
 fn bindings_value(mapping: &[Pad; 15]) -> String {

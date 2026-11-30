@@ -1070,6 +1070,11 @@ def main():
         mapping = profile / "controller.map"
         if mapping.is_file():
             env["SPARTAN_PAD_MAP"] = mapping.read_text(encoding="utf-8-sig").strip()
+        key_mapping = profile / "keyboard.map"
+        if key_mapping.is_file():
+            km = key_mapping.read_text(encoding="utf-8-sig").strip()
+            if km:
+                env["SPARTAN_KEY_MAP"] = km
         progress = active_root(profile)
         trophy_dir = game if package else Path(resources.enter_context(tempfile.TemporaryDirectory(dir=profile)))
         trophy_text = trophy_dir / "trophy_metadata.txt"

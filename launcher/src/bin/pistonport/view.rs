@@ -13,7 +13,7 @@ use crate::profile::{
     ANISOTROPIES, COMPAT_MODES, FOV_SCALES, MODES, Preset, RATES, SHADOW_SIZES, SIZES, Slot,
 };
 use crate::trophy_data::{Tier, tier_color};
-use crate::{App, DEFAULT_PAD, Message, Page, Picker, SettingsTab, ToastNotice};
+use crate::{App, DEFAULT_PAD, KEY_CHOICES, Message, Page, Picker, SettingsTab, ToastNotice};
 
 const ICON: &[u8] = include_bytes!("../../../../pistonport/launcher/pistonport.png");
 const DUALSHOCK_STICK: &[u8] =
@@ -1145,9 +1145,9 @@ fn control_columns(action: El, keyboard: El, playstation: El, xbox: El) -> El {
         .gap(12.0)
         .px(10.0)
         .child(el().grow(1.0).min_w(0.0).child(action))
-        .child(el().w(115.0).child(keyboard))
-        .child(el().w(203.0).child(playstation))
-        .child(el().w(147.0).child(xbox))
+        .child(el().w(148.0).child(keyboard))
+        .child(el().w(196.0).child(playstation))
+        .child(el().w(136.0).child(xbox))
 }
 
 fn controls(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
@@ -1179,9 +1179,37 @@ fn controls(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
     .pr(24.0)
     .fill(kit.c.layer_01)
     .radius(kit.radius.sm);
-    let steer = control_columns(
-        body(kit, "Steer"),
-        body(kit, "A / D"),
+    let key_options: Vec<(String, String)> = KEY_CHOICES
+        .iter()
+        .map(|(k, _)| ((*k).to_owned(), (*k).to_owned()))
+        .collect();
+    let steer_left_select = selection(
+        "key-steer-l",
+        "Steer Left",
+        &app.key_steer_left,
+        key_options.clone(),
+        136.0,
+        Placement::BottomStart,
+        app,
+        kit,
+        overlays,
+        |key| Message::MapSteerKey(false, key),
+    );
+    let steer_right_select = selection(
+        "key-steer-r",
+        "Steer Right",
+        &app.key_steer_right,
+        key_options.clone(),
+        136.0,
+        Placement::BottomStart,
+        app,
+        kit,
+        overlays,
+        |key| Message::MapSteerKey(true, key),
+    );
+    let steer_left = control_columns(
+        body(kit, "Steer Left"),
+        steer_left_select,
         row()
             .gap(7.0)
             .center_y()
@@ -1196,8 +1224,28 @@ fn controls(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
             .center_y()
             .child(art(app.assets.as_ref().map(|a| &a.xbox_stick), 21.0, 21.0))
             .child(body(kit, "Left Stick")),
-    );
-    let mut list = col().w_full().child(steer);
+    )
+    .key("control-steer-l");
+    let steer_right = control_columns(
+        body(kit, "Steer Right"),
+        steer_right_select,
+        row()
+            .gap(7.0)
+            .center_y()
+            .child(art(
+                app.assets.as_ref().map(|a| &a.dualshock_stick),
+                21.0,
+                21.0,
+            ))
+            .child(body(kit, "Left Stick")),
+        row()
+            .gap(7.0)
+            .center_y()
+            .child(art(app.assets.as_ref().map(|a| &a.xbox_stick), 21.0, 21.0))
+            .child(body(kit, "Left Stick")),
+    )
+    .key("control-steer-r");
+    let mut list = col().w_full().child(steer_left).child(steer_right);
     for (index, input) in DEFAULT_PAD.iter().enumerate() {
         let assigned = app.pad[index];
         let mapped = DEFAULT_PAD
@@ -1206,6 +1254,18 @@ fn controls(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
             .unwrap_or(index);
         let dualshock = app.assets.as_ref().map(|a| &a.dualshock[mapped]);
         let xbox = app.assets.as_ref().map(|a| &a.xbox[mapped]);
+        let key_select = selection(
+            &format!("key-{}", input.virtual_button),
+            input.action,
+            &app.key_map[index],
+            key_options.clone(),
+            136.0,
+            Placement::BottomStart,
+            app,
+            kit,
+            overlays,
+            move |key| Message::MapKey(index, key),
+        );
         let select = selection(
             &format!("pad-{}", input.virtual_button),
             input.action,
@@ -1221,7 +1281,7 @@ fn controls(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
         list = list.child(
             control_columns(
                 body(kit, input.action),
-                body(kit, input.key),
+                key_select,
                 row()
                     .gap(7.0)
                     .center_y()
