@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
 use rune::{
-    Align, Cx, Edge, El, Icon, Image, ImageCache, Spring, SpringPair, SurfaceFit, TextStyle,
+    Align, Cx, Edge, El, Icon, Image, ImageCache, Spring, SpringPair, SurfaceFit,
     Transition, col, el, row, text,
 };
 
-use crate::astryx::{self, Placement, Theme as Kit};
+use crate::astryx::{self, Cell, Kit, Tab, Table, TableColumn, TableStyle, Tone, WindowButtons};
+use crate::kit::{self as ui, Placement};
 
 use crate::icons;
 use crate::profile::{
@@ -120,23 +121,12 @@ fn muted(kit: &Kit, value: impl Into<String>) -> El {
     text(value).font(kit.ty.ui).color(kit.c.text_muted)
 }
 
-fn heading(kit: &Kit, value: &str) -> El {
-    text(value)
-        .font(rune::tok::type_::TITLE)
-        .color(kit.c.text_base)
-}
-
 fn medium(kit: &Kit, value: &str) -> El {
     text(value).font(kit.ty.ui_medium).color(kit.c.text_base)
 }
 
 fn section_header(kit: &Kit, title: &str) -> El {
-    col()
-        .w_full()
-        .gap(6.0)
-        .pb(4.0)
-        .child(medium(kit, title))
-        .child(astryx::divider(kit))
+    astryx::section(kit, title, None).pb(4.0)
 }
 
 fn art(image: Option<&Image>, width: f32, height: f32) -> El {
@@ -161,6 +151,7 @@ enum ControlSize {
     Large,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn piston_button(
     kit: &Kit,
     key: impl Into<String>,
@@ -169,18 +160,18 @@ fn piston_button(
     variant: ButtonVariant,
     size: ControlSize,
     disabled: bool,
-    on_press: Option<Box<dyn Fn(&mut App, &mut rune::Tx) + 'static>>,
+    on_press: ui::Press<App>,
 ) -> El {
     let astryx_variant = match variant {
-        ButtonVariant::Contrast => astryx::Variant::Primary,
-        ButtonVariant::Neutral => astryx::Variant::Secondary,
-        ButtonVariant::GhostMuted => astryx::Variant::Ghost,
+        ButtonVariant::Contrast => ui::Variant::Primary,
+        ButtonVariant::Neutral => ui::Variant::Secondary,
+        ButtonVariant::GhostMuted => ui::Variant::Ghost,
     };
     let astryx_size = match size {
-        ControlSize::Regular => astryx::Size::Regular,
-        ControlSize::Large => astryx::Size::Large,
+        ControlSize::Regular => ui::Size::Regular,
+        ControlSize::Large => ui::Size::Large,
     };
-    astryx::button(
+    ui::button(
         kit,
         key,
         label,
@@ -192,6 +183,7 @@ fn piston_button(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn piston_icon_button(
     kit: &Kit,
     key: impl Into<String>,
@@ -203,10 +195,10 @@ fn piston_icon_button(
     on_press: impl Fn(&mut App, &mut rune::Tx) + 'static,
 ) -> El {
     let astryx_size = match size {
-        ControlSize::Regular => astryx::Size::Regular,
-        ControlSize::Large => astryx::Size::Large,
+        ControlSize::Regular => ui::Size::Regular,
+        ControlSize::Large => ui::Size::Large,
     };
-    astryx::icon_button(
+    ui::icon_button(
         kit,
         key,
         label,
@@ -227,12 +219,20 @@ fn action(
     variant: ButtonVariant,
 ) -> El {
     let disabled = message.is_none();
-    let cb: Option<Box<dyn Fn(&mut App, &mut rune::Tx) + 'static>> = message.map(|m| {
-        let f: Box<dyn Fn(&mut App, &mut rune::Tx) + 'static> =
+    let cb: ui::Press<App> = message.map(|m| {
+        let f: ui::Handler<App> =
             Box::new(move |app: &mut App, tx| app.update(m.clone(), tx));
         f
     });
     piston_button(kit, key, label, Some(glyph), variant, ControlSize::Large, disabled, cb)
+}
+
+/// A destination in the title bar.
+fn nav_button(kit: &Kit, key: &str, label: &str, glyph: &'static Icon, message: Option<Message>, variant: ButtonVariant) -> El {
+    let disabled = message.is_none();
+    let cb: ui::Press<App> =
+        message.map(|m| Box::new(move |app: &mut App, tx: &mut rune::Tx| app.update(m.clone(), tx)) as ui::Handler<App>);
+    piston_button(kit, key, label, Some(glyph), variant, ControlSize::Regular, disabled, cb)
 }
 
 fn caption(kit: &Kit, key: &str, label: &str, glyph: &'static Icon, message: Message) -> El {
@@ -245,46 +245,30 @@ fn caption(kit: &Kit, key: &str, label: &str, glyph: &'static Icon, message: Mes
         glyph,
         !muted_icon,
         danger,
-        ControlSize::Large,
+        ControlSize::Regular,
         move |app: &mut App, tx| app.update(message.clone(), tx),
     )
 }
 
 pub fn view(app: &App, _: &mut Cx<App>) -> El {
-    let kit = Kit::neutral_dark();
+    let kit = ui::theme();
     let mut overlays = Vec::new();
     let assets = app.assets.as_ref();
-    let brand = row()
+    let mut brand = row()
         .gap(8.0)
         .center_y()
         .window_drag()
-        .child(art(assets.map(|a| &a.icon), 30.0, 30.0))
-        .child(
-            text("PistonPort")
-                .font(TextStyle::new(18.0, 650.0))
-                .color(kit.c.text_base),
-        )
-        .child(muted(&kit, concat!("v", env!("CARGO_PKG_VERSION"))));
-    let mut header = row()
-        .key("header")
-        .h(52.0)
-        .px(18.0)
-        .gap(8.0)
-        .fill(kit.c.layer_01)
-        .center_y()
-        .child(brand);
+        .child(art(assets.map(|a| &a.icon), 26.0, 26.0))
+        .child(text("PistonPort").font(kit.subheading).color(kit.c.text_strong))
+        .child(muted(kit, concat!("v", env!("CARGO_PKG_VERSION"))));
     if let Some(Ok(update)) = &app.update_info
         && update.available
     {
         let url = update.url.clone();
         let asset_url = update.asset_url.clone();
-        let pill_label = if app.installing_update {
-            "Updating…".to_owned()
-        } else {
-            format!("Update {}", update.tag)
-        };
+        let pill_label = if app.installing_update { "Updating…".to_owned() } else { format!("Update {}", update.tag) };
         let pill = piston_button(
-            &kit,
+            kit,
             "header-update-pill",
             pill_label,
             Some(&icons::UPLOAD),
@@ -302,10 +286,9 @@ pub fn view(app: &App, _: &mut Cx<App>) -> El {
             })),
         )
         .transition(Transition::scale(0.92).combined(Transition::opacity()));
-        header = header.child(pill);
+        brand = brand.child(pill.ml(6.0));
     }
-    header = header.child(el().grow(1.0).h_full().window_drag());
-    if app.page != Page::Welcome {
+    let nav = (app.page != Page::Welcome).then(|| {
         let tabs = [
             ("Garage", "garage", &icons::FLAG, Page::Garage),
             ("Settings", "settings", &icons::SETTINGS, Page::Settings),
@@ -313,147 +296,68 @@ pub fn view(app: &App, _: &mut Cx<App>) -> El {
             ("Saves", "saves", &icons::SAVE, Page::Saves),
             ("Trophies", "trophies", &icons::TROPHY, Page::Trophies),
         ];
-        let nav = row()
-            .key("navigation")
-            .gap(4.0)
-            .children(tabs.into_iter().map(|(label, key, glyph, page)| {
-                let variant = if app.page == page {
-                    ButtonVariant::Neutral
-                } else {
-                    ButtonVariant::GhostMuted
-                };
-                action(&kit, key, label, glyph, Some(Message::Page(page)), variant)
-            }));
-        header = header
-            .child(nav)
-            .child(el().grow(1.0).h_full().window_drag());
-    }
-    header = header
-        .child(
-            caption(
-                &kit,
-                "buy-coffee",
-                "Buy Me a Coffee",
-                &icons::COFFEE,
-                Message::OpenCoffee,
-            )
-            .help("Buy Me a Coffee"),
-        )
-        .child(caption(
-            &kit,
-            "minimize",
-            "Minimize",
-            &icons::MINUS,
-            Message::Minimize,
-        ))
-        .child(caption(
-            &kit,
-            "close",
-            "Close",
-            &icons::CLOSE,
-            Message::Close,
-        ));
+        row().key("navigation").gap(4.0).children(tabs.into_iter().map(|(label, key, glyph, page)| {
+            let variant = if app.page == page { ButtonVariant::Neutral } else { ButtonVariant::GhostMuted };
+            nav_button(kit, key, label, glyph, Some(Message::Page(page)), variant)
+        }))
+    });
+    // The window buttons are the launcher's own: Rune doesn't minimize a borderless window.
+    let window_buttons = vec![
+        caption(kit, "buy-coffee", "Buy Me a Coffee", &icons::COFFEE, Message::OpenCoffee),
+        caption(kit, "minimize", "Minimize", &icons::MINUS, Message::Minimize),
+        caption(kit, "close", "Close", &icons::CLOSE, Message::Close),
+    ];
+    let header = astryx::title_bar::<App>(
+        kit,
+        brand,
+        nav,
+        window_buttons,
+        WindowButtons { minimize: false, maximize: false, close: false },
+    )
+    .key("header");
     let page = match app.page {
-        Page::Welcome => welcome(app, &kit),
-        Page::Garage => garage(app, &kit),
-        Page::Saves => saves(app, &kit),
-        Page::Settings => settings(app, &kit, &mut overlays),
-        Page::Controls => controls(app, &kit, &mut overlays),
-        Page::Trophies => trophies(app, &kit),
+        Page::Welcome => welcome(app, kit),
+        Page::Garage => garage(app, kit),
+        Page::Saves => saves(app, kit),
+        Page::Settings => settings(app, kit, &mut overlays),
+        Page::Controls => controls(app, kit, &mut overlays),
+        Page::Trophies => trophies(app, kit),
     };
     let mut shell = col()
         .key("shell")
         .w_full()
         .h_full()
-        .fill(kit.c.bg_base)
+        .fill(kit.c.page)
         .items_stretch()
         .child(header)
         .child(page);
     if app.page != Page::Welcome {
-        shell = shell.child(footer(app, &kit));
+        shell = shell.child(footer(app, kit));
     }
     if let Some(notice) = &app.toast {
-        overlays.push(astryx::toast_region(&kit, toast_card(app, &kit, notice)));
+        let footer_clearance = if app.page == Page::Welcome { 0.0 } else { FOOTER_HEIGHT };
+        overlays.push(astryx::toast_stack_above(vec![toast_card(app, kit, notice)], footer_clearance));
     }
     astryx::root(shell, overlays)
 }
 
 fn toast_card(app: &App, kit: &Kit, notice: &ToastNotice) -> El {
-    let c = &kit.c;
     let id = notice.id;
-    let lead = if notice.error {
-        rune::icon(&icons::ALERT, 16.0).color(c.danger.fg)
-    } else {
-        rune::icon(&icons::CHECK, 16.0).color(c.success.fg)
-    };
-    let mut content = col()
-        .key("content")
-        .shrink()
-        .min_w(0.0)
-        .max_w(276.0)
-        .gap(4.0)
-        .a11y_hidden()
-        .child(
-            text(notice.title.clone())
-                .key("title")
-                .font(TextStyle {
-                    line_height: 20.0,
-                    ..kit.ty.ui_medium
-                })
-                .color(c.text_base)
-                .wrap_anywhere(),
-        );
-    let described = notice.detail.clone().unwrap_or_default();
-    if let Some(detail) = &notice.detail {
-        content = content.child(
-            text(detail.clone())
-                .key("description")
-                .font(kit.ty.ui)
-                .color(c.text_muted)
-                .wrap_anywhere(),
-        );
-    }
-    let close = piston_icon_button(
-        kit,
-        format!("toast-close-{id}"),
-        "Close",
-        kit.glyph.close,
-        false,
-        false,
-        ControlSize::Regular,
-        move |app: &mut App, _| {
+    let tone = if notice.error { Tone::Error } else { Tone::Success };
+    let mut toast = astryx::Toast::new(&format!("toast-{id}"), tone, notice.detail.clone().unwrap_or_default())
+        .title(notice.title.clone())
+        .on_close(kit, move |app: &mut App| {
             if app.toast.as_ref().is_some_and(|t| t.id == id) {
                 app.toast = None;
             }
-        },
-    );
-    let top = row()
-        .key("top")
-        .min_w(0.0)
-        .gap(12.0)
-        .items_start()
-        .child(el().key("icon").size(16.0, 20.0).center().child(lead).a11y_hidden())
-        .child(content)
-        .child(close);
-    let mut root = astryx::toast_shell(kit, id, notice.title.clone(), described).child(top);
+        });
     if notice.crash_action && !app.busy {
-        let action_btn = piston_button(
-            kit,
-            format!("toast-crash-{id}"),
-            "Copy Crash Report",
-            None,
-            ButtonVariant::Neutral,
-            ControlSize::Regular,
-            false,
-            Some(Box::new(move |app: &mut App, tx| {
-                app.toast = None;
-                app.update(Message::CopyCrashReport, tx);
-            })),
-        );
-        root = root.child(row().key("actions").pl(28.0).gap(8.0).flex_wrap().child(action_btn));
+        toast = toast.action(kit, "Copy Crash Report", move |app: &mut App, tx| {
+            app.toast = None;
+            app.update(Message::CopyCrashReport, tx);
+        });
     }
-    root.transition(Transition::move_edge(Edge::Bottom))
-        .motion(Spring::new(0.28, 0.0))
+    toast.build(kit).transition(Transition::move_edge(Edge::Bottom)).motion(Spring::new(0.28, 0.0))
 }
 
 fn source_actions(app: &App, kit: &Kit) -> El {
@@ -479,29 +383,25 @@ fn source_actions(app: &App, kit: &Kit) -> El {
 }
 
 fn welcome(app: &App, kit: &Kit) -> El {
-    let page = col()
-        .key("welcome-page")
-        .grow(1.0)
-        .min_h(0.0)
-        .center()
-        .gap(14.0)
-        .padding(28.0);
     if app.busy {
-        let label = if app.status.is_empty() {
-            "Loading Cars 3: Driven to Win…"
-        } else {
-            &app.status
-        };
-        return page
-            .child(astryx::loader(kit, "welcome-loader", 28.0))
+        let label = if app.status.is_empty() { "Loading Cars 3: Driven to Win…" } else { &app.status };
+        return col()
+            .key("welcome-page")
+            .grow(1.0)
+            .min_h(0.0)
+            .center()
+            .gap(14.0)
+            .child(ui::loader(kit, "welcome-loader", 28.0))
             .child(muted(kit, label));
     }
-    page.child(heading(kit, "Choose Your Game Source"))
-        .child(muted(
-            kit,
-            "Select a playable PS4 PKG or the folder containing eboot.bin.",
-        ))
-        .child(source_actions(app, kit))
+    astryx::empty_page(
+        kit,
+        "welcome-page",
+        &icons::PACKAGE,
+        "Choose Your Game Source",
+        "Select a playable PS4 PKG or the folder containing eboot.bin.",
+        Some(source_actions(app, kit).mt(8.0)),
+    )
 }
 
 fn garage(app: &App, kit: &Kit) -> El {
@@ -534,67 +434,44 @@ fn garage(app: &App, kit: &Kit) -> El {
 }
 
 fn footer(app: &App, kit: &Kit) -> El {
-    let frame = row()
-        .key("footer")
-        .h(74.0)
-        .pb(8.0)
-        .px(22.0)
-        .center_y()
-        .gap(14.0)
-        .fill(kit.c.layer_01);
     let status = col()
         .min_w(0.0)
-        .grow(1.0)
         .gap(3.0)
-        .child(body(kit, &app.status).color(if app.error {
-            kit.c.danger.fg
-        } else {
-            kit.c.text_base
-        }))
-        .child(muted(
-            kit,
-            format!(
-                "{}  ·  {}  ·  {}  ·  Vulkan",
-                SIZES
-                    .iter()
-                    .find(|c| c.0 == app.settings.size)
-                    .map_or(app.settings.size.as_str(), |c| c.1),
-                app.settings.rate,
-                app.settings.mode
-            ),
-        ));
-    let frame = frame.child(status);
+        .child(body(kit, &app.status).color(if app.error { kit.c.danger.fg } else { kit.c.text_base }))
+        .child(text(format!(
+            "{}  ·  {}  ·  {}  ·  Vulkan",
+            SIZES.iter().find(|c| c.0 == app.settings.size).map_or(app.settings.size.as_str(), |c| c.1),
+            app.settings.rate,
+            app.settings.mode
+        )).font(kit.ty.small).color(kit.c.text_muted));
     let play_action = if app.playing {
         let label = if app.stopping { "Stopping…" } else { "Stop" };
-        astryx::button(
+        ui::button(
             kit,
             "footer-play-action",
             label,
             Some(&icons::STOP),
-            astryx::Variant::Destructive,
-            astryx::Size::Regular,
+            ui::Variant::Destructive,
+            ui::Size::Large,
             false,
             (!app.stopping).then(|| {
-                let f: Box<dyn Fn(&mut App, &mut rune::Tx) + 'static> =
+                let f: ui::Handler<App> =
                     Box::new(|app: &mut App, tx| app.update(Message::StopGame, tx));
                 f
             }),
         )
     } else {
-        action(
-            kit,
-            "footer-play-action",
-            "Play",
-            &icons::PLAY,
-            (!app.busy).then_some(Message::Play),
-            ButtonVariant::Contrast,
-        )
+        action(kit, "footer-play-action", "Play", &icons::PLAY, (!app.busy).then_some(Message::Play), ButtonVariant::Contrast)
     }
     .w(124.0)
     .transition(Transition::none());
-    frame.child(play_action)
+    astryx::status_bar(kit, status, vec![play_action]).key("footer").min_h(FOOTER_HEIGHT)
 }
 
+/// The footer's height, which toasts keep clear of.
+const FOOTER_HEIGHT: f32 = 64.0;
+
+#[allow(clippy::too_many_arguments)]
 fn selection<T: Clone + 'static>(
     key: &str,
     title: &str,
@@ -618,7 +495,7 @@ fn selection<T: Clone + 'static>(
     } else {
         width.max(160.0)
     };
-    astryx::select(
+    ui::select(
         kit,
         key,
         title,
@@ -643,38 +520,22 @@ fn selection<T: Clone + 'static>(
     )
 }
 
-fn page_frame(kit: &Kit, key: &str, title: &str, actions: El) -> El {
+fn page_frame(kit: &Kit, key: &str, title: &str, subtitle: &str, actions: El) -> El {
     col()
         .key(key.to_owned())
         .grow(1.0)
         .min_h(0.0)
-        .fill(kit.c.bg_base)
+        .fill(kit.c.page)
         .items_stretch()
-        .gap(14.0)
-        .px(26.0)
-        .py(15.0)
-        .transition(enter_only(
-            Transition::offset(0.0, 8.0).combined(Transition::opacity()),
-        ))
-        .child(
-            row()
-                .justify_between()
-                .center_y()
-                .child(heading(kit, title))
-                .child(actions),
-        )
+        .gap(16.0)
+        .px(astryx::layout::PAGE_INSET)
+        .pt(20.0)
+        .transition(enter_only(Transition::offset(0.0, 8.0).combined(Transition::opacity())))
+        .child(astryx::page_header(kit, title, subtitle, vec![actions]))
 }
 
 fn setting_row(kit: &Kit, label: &str, control: El) -> El {
-    row()
-        .key(format!("row-{label}"))
-        .w_full()
-        .h(36.0)
-        .justify_between()
-        .center_y()
-        .gap(10.0)
-        .child(body(kit, label))
-        .child(control)
+    astryx::field_row(kit, label, "", control).key(format!("row-{label}"))
 }
 
 fn toggle_switch(
@@ -685,7 +546,7 @@ fn toggle_switch(
     active: bool,
     on_toggle: impl Fn(&mut App, &mut rune::Tx) + 'static,
 ) -> El {
-    astryx::switch(kit, key, label, checked, !active, on_toggle)
+    ui::switch(kit, key, label, checked, !active, on_toggle)
 }
 
 fn preset_button(kit: &Kit, key: &str, label: &str, preset: Preset, active: bool) -> El {
@@ -698,7 +559,7 @@ fn preset_button(kit: &Kit, key: &str, label: &str, preset: Preset, active: bool
         ControlSize::Regular,
         !active,
         active.then(|| {
-            let f: Box<dyn Fn(&mut App, &mut rune::Tx) + 'static> =
+            let f: ui::Handler<App> =
                 Box::new(move |app: &mut App, tx| app.update(Message::Preset(preset), tx));
             f
         }),
@@ -726,44 +587,17 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
         };
 
     let has_update = matches!(&app.update_info, Some(Ok(info)) if info.available);
-    let system_label = if has_update {
-        "Source & Updates (1)"
-    } else {
-        "Source & Updates"
-    };
-    let group_tabs = [
-        ("Display & Graphics", "tab-graphics", SettingsTab::Graphics),
-        ("Upscaling & Hardware", "tab-upscaling", SettingsTab::Upscaling),
-        ("Gameplay & Audio", "tab-gameplay", SettingsTab::Gameplay),
-        (system_label, "tab-system", SettingsTab::System),
-    ];
-    let tab_bar = row()
-        .key("settings-group-tabs")
-        .w_full()
-        .padding(4.0)
-        .gap(6.0)
-        .fill(kit.c.layer_01)
-        .radius(kit.radius.md)
-        .children(group_tabs.into_iter().map(|(label, key, tab)| {
-            let selected = app.settings_tab == tab;
-            let variant = if selected {
-                ButtonVariant::Contrast
-            } else {
-                ButtonVariant::GhostMuted
-            };
-            piston_button(
-                kit,
-                key,
-                label,
-                None,
-                variant,
-                ControlSize::Regular,
-                false,
-                Some(Box::new(move |app: &mut App, tx| {
-                    app.update(Message::SettingsTab(tab), tx)
-                })),
-            )
-        }));
+    let group_tabs = [SettingsTab::Graphics, SettingsTab::Upscaling, SettingsTab::Gameplay, SettingsTab::System];
+    let mut system_tab = Tab::new("Source & Updates");
+    if has_update {
+        system_tab = system_tab.count(1);
+    }
+    let tab_items = vec![Tab::new("Display & Graphics"), Tab::new("Upscaling & Hardware"), Tab::new("Gameplay & Audio"), system_tab];
+    let current_tab = group_tabs.iter().position(|tab| *tab == app.settings_tab).unwrap_or(0);
+    let tab_bar = astryx::tabs(kit, "settings-group-tabs", "Settings groups", tab_items, current_tab, move |app: &mut App, i| {
+        app.settings_tab = group_tabs[i];
+        app.menu = None;
+    });
 
     let content = match app.settings_tab {
         SettingsTab::Graphics => {
@@ -815,48 +649,18 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
                 overlays,
                 Message::Anisotropy,
             );
-            let presets = row()
-                .w_full()
-                .px(12.0)
-                .py(10.0)
-                .justify_between()
-                .center_y()
-                .gap(10.0)
-                .fill(kit.c.layer_01)
-                .radius(kit.radius.md)
-                .child(medium(kit, "Quick Presets"))
-                .child(
-                    row()
-                        .gap(6.0)
-                        .child(preset_button(
-                            kit,
-                            "preset-handheld",
-                            "Handheld (720p)",
-                            Preset::Handheld,
-                            active,
-                        ))
-                        .child(preset_button(
-                            kit,
-                            "preset-balanced",
-                            "Balanced (1080p)",
-                            Preset::Balanced,
-                            active,
-                        ))
-                        .child(preset_button(
-                            kit,
-                            "preset-high-refresh",
-                            "High Refresh (1440p)",
-                            Preset::HighRefresh,
-                            active,
-                        ))
-                        .child(preset_button(
-                            kit,
-                            "preset-ultra",
-                            "Ultra (4K)",
-                            Preset::Ultra,
-                            active,
-                        )),
-                );
+            let presets = astryx::action_card(
+                kit,
+                "presets",
+                "Quick Presets",
+                "Resolution, frame rate and quality in one choice.",
+                vec![
+                    preset_button(kit, "preset-handheld", "Handheld (720p)", Preset::Handheld, active),
+                    preset_button(kit, "preset-balanced", "Balanced (1080p)", Preset::Balanced, active),
+                    preset_button(kit, "preset-high-refresh", "High Refresh (1440p)", Preset::HighRefresh, active),
+                    preset_button(kit, "preset-ultra", "Ultra (4K)", Preset::Ultra, active),
+                ],
+            );
             let left = col()
                 .grow(1.0)
                 .min_w(0.0)
@@ -931,7 +735,7 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
                         .w_full()
                         .gap(24.0)
                         .child(left.key("graphics-left"))
-                        .child(astryx::v_divider(kit).key("graphics-col-divider"))
+                        .child(ui::v_divider(kit).key("graphics-col-divider"))
                         .child(right.key("graphics-right")),
                 )
         }
@@ -1056,7 +860,7 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
                 .w_full()
                 .gap(24.0)
                 .child(left.key("upscaling-left"))
-                .child(astryx::v_divider(kit).key("upscaling-col-divider"))
+                .child(ui::v_divider(kit).key("upscaling-col-divider"))
                 .child(right.key("upscaling-right"))
         }
         SettingsTab::Gameplay => {
@@ -1154,7 +958,7 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
                 .w_full()
                 .gap(24.0)
                 .child(left.key("gameplay-left"))
-                .child(astryx::v_divider(kit).key("gameplay-col-divider"))
+                .child(ui::v_divider(kit).key("gameplay-col-divider"))
                 .child(right.key("gameplay-right"))
         }
         SettingsTab::System => {
@@ -1163,7 +967,7 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
                 .as_ref()
                 .filter(|(path, _)| path == app.source.text.trim())
                 .map(|(_, identity)| muted(kit, identity).key("game-identity"));
-            let source = astryx::text_input(
+            let source = ui::text_input(
                 kit,
                 "game-source",
                 &app.source,
@@ -1175,26 +979,22 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
             )
             .grow(1.0)
             .min_w(0.0);
-            let source_card = col()
-                .w_full()
-                .padding(14.0)
-                .gap(8.0)
-                .fill(kit.c.layer_01)
-                .radius(kit.radius.md)
-                .child(
-                    row()
-                        .justify_between()
-                        .center_y()
-                        .child(medium(kit, "Game Source"))
-                        .children(identity),
-                )
-                .child(
-                    row()
-                        .center_y()
-                        .gap(8.0)
-                        .child(source)
-                        .child(source_actions(app, kit)),
-                );
+            let source_card = astryx::card(
+                kit,
+                "source",
+                col()
+                    .w_full()
+                    .gap(8.0)
+                    .padding(4.0)
+                    .child(
+                        row()
+                            .justify_between()
+                            .center_y()
+                            .child(medium(kit, "Game Source"))
+                            .children(identity),
+                    )
+                    .child(row().center_y().gap(8.0).child(source).child(source_actions(app, kit))),
+            );
 
             let (update_title, update_detail, download_target) = if app.installing_update {
                 (
@@ -1261,91 +1061,33 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
                 (!app.checking_update && !app.installing_update).then_some(Message::CheckUpdate),
                 ButtonVariant::Neutral,
             ));
-            let update_card = row()
-                .w_full()
-                .padding(14.0)
-                .gap(14.0)
-                .justify_between()
-                .center_y()
-                .fill(kit.c.layer_01)
-                .radius(kit.radius.md)
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(4.0)
-                        .child(medium(kit, &update_title))
-                        .child(muted(kit, update_detail)),
-                )
-                .child(update_actions);
+            let update_card = astryx::action_card(kit, "update", &update_title, &update_detail, vec![update_actions]);
 
-            let diag_card = row()
-                .w_full()
-                .padding(14.0)
-                .gap(14.0)
-                .justify_between()
-                .center_y()
-                .fill(kit.c.layer_01)
-                .radius(kit.radius.md)
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(4.0)
-                        .child(medium(kit, "Diagnostics & Crash Reports"))
-                        .child(muted(
-                            kit,
-                            "Open native-last.log or copy system specs, settings, and crash details to clipboard.",
-                        )),
-                )
-                .child(
-                    row()
-                        .gap(8.0)
-                        .child(action(
-                            kit,
-                            "open-log",
-                            "Open Log",
-                            &icons::FOLDER,
-                            Some(Message::OpenLog),
-                            ButtonVariant::Neutral,
-                        ))
-                        .child(action(
-                            kit,
-                            "copy-report",
-                            "Copy Crash Report",
-                            &icons::PACKAGE,
-                            active.then_some(Message::CopyCrashReport),
-                            ButtonVariant::Neutral,
-                        )),
-                );
+            let diag_card = astryx::action_card(
+                kit,
+                "diagnostics",
+                "Diagnostics & Crash Reports",
+                "Open native-last.log or copy system specs, settings, and crash details to clipboard.",
+                vec![
+                    action(kit, "open-log", "Open Log", &icons::FOLDER, Some(Message::OpenLog), ButtonVariant::Neutral),
+                    action(
+                        kit,
+                        "copy-report",
+                        "Copy Crash Report",
+                        &icons::PACKAGE,
+                        active.then_some(Message::CopyCrashReport),
+                        ButtonVariant::Neutral,
+                    ),
+                ],
+            );
 
-            let support_card = row()
-                .w_full()
-                .padding(14.0)
-                .gap(14.0)
-                .justify_between()
-                .center_y()
-                .fill(kit.c.layer_01)
-                .radius(kit.radius.md)
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(4.0)
-                        .child(medium(kit, "Support PistonPort"))
-                        .child(muted(
-                            kit,
-                            "Enjoying Cars 3: Driven to Win on PC? Support ongoing development and updates.",
-                        )),
-                )
-                .child(action(
-                    kit,
-                    "support-coffee",
-                    "Buy Me a Coffee",
-                    &icons::COFFEE,
-                    Some(Message::OpenCoffee),
-                    ButtonVariant::Neutral,
-                ));
+            let support_card = astryx::action_card(
+                kit,
+                "support",
+                "Support PistonPort",
+                "Enjoying Cars 3: Driven to Win on PC? Support ongoing development and updates.",
+                vec![action(kit, "support-coffee", "Buy Me a Coffee", &icons::COFFEE, Some(Message::OpenCoffee), ButtonVariant::Neutral)],
+            );
 
             col()
                 .key("settings-system-content")
@@ -1382,7 +1124,7 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
             active.then_some(Message::Save),
             ButtonVariant::Contrast,
         ));
-    page_frame(kit, "settings-page", "Settings", header_actions)
+    page_frame(kit, "settings-page", "Settings", "Graphics, upscaling, gameplay and the game source.", header_actions)
         .child(tab_bar)
         .child(
             scroll(kit, scroll_key, content.pb(12.0)).transition(enter_only(
@@ -1392,7 +1134,7 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
 }
 
 fn scroll(kit: &Kit, key: &str, content: El) -> El {
-    astryx::scroll_area(kit, key, content)
+    ui::scroll_area(kit, key, content)
 }
 
 fn control_columns(action: El, keyboard: El, playstation: El, xbox: El) -> El {
@@ -1435,7 +1177,8 @@ fn controls(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
         medium(kit, "Xbox Controller"),
     )
     .pr(24.0)
-    .fill(kit.c.layer_01);
+    .fill(kit.c.layer_01)
+    .radius(kit.radius.sm);
     let steer = control_columns(
         body(kit, "Steer"),
         body(kit, "A / D"),
@@ -1493,7 +1236,7 @@ fn controls(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
             .key(input.virtual_button),
         );
     }
-    page_frame(kit, "controls-page", "Controls", actions)
+    page_frame(kit, "controls-page", "Controls", "Keyboard, DualShock and Xbox bindings for each action.", actions)
         .child(headings)
         .child(scroll(kit, "controls-scroll", list.pr(14.0)))
 }
@@ -1508,7 +1251,7 @@ fn save_row(app: &App, kit: &Kit, slot: &Slot, detail: &str) -> El {
         row()
             .key(format!("active-save-{}", slot.id))
             .center_y()
-            .child(astryx::active_badge(kit, "Active"))
+            .child(ui::active_badge(kit, "Active"))
             .transition(enter_only(
                 Transition::scale(0.94).combined(Transition::opacity()),
             ))
@@ -1525,15 +1268,7 @@ fn save_row(app: &App, kit: &Kit, slot: &Slot, detail: &str) -> El {
             Transition::scale(0.94).combined(Transition::opacity()),
         ))
     };
-    let mut info = col().gap(3.0).grow(1.0).min_w(0.0).child(medium(
-        kit,
-        slot.label
-            .strip_suffix(" (Built-In)")
-            .unwrap_or(&slot.label),
-    ));
-    if !detail.is_empty() {
-        info = info.child(muted(kit, detail));
-    }
+    let title = slot.label.strip_suffix(" (Built-In)").unwrap_or(&slot.label);
     let export = action(
         kit,
         &format!("export-save-{}", slot.id),
@@ -1542,29 +1277,16 @@ fn save_row(app: &App, kit: &Kit, slot: &Slot, detail: &str) -> El {
         (!app.busy).then_some(Message::ExportSave(slot.clone())),
         ButtonVariant::GhostMuted,
     );
-    row()
-        .key(format!("save-row-{}", slot.id))
-        .w_full()
-        .px(16.0)
-        .py(12.0)
-        .gap(12.0)
-        .center_y()
-        .fill(kit.c.layer_01)
-        .radius(kit.radius.md)
+    astryx::action_card(kit, &format!("save-row-{}", slot.id), title, detail, vec![export, control])
         .transition(Transition::offset(0.0, 6.0).combined(Transition::opacity()))
-        .child(info)
-        .child(export)
-        .child(control)
 }
 
 fn saves(app: &App, kit: &Kit) -> El {
-    let mut list = col().w_full().gap(7.0);
+    let mut list = col().w_full().gap(8.0);
     if let Some(slot) = app.slots.iter().find(|slot| slot.id == "default") {
         list = list.child(save_row(app, kit, slot, "Start or continue your own game."));
     }
-    list = list
-        .child(col().py(6.0).child(astryx::divider(kit).key("saves-builtin-divider")))
-        .child(medium(kit, "Built-In Save"));
+    list = list.child(astryx::section(kit, "Built-In Save", None).pt(12.0).key("saves-builtin"));
     for slot in app.slots.iter().filter(|slot| slot.is_builtin()) {
         list = list.child(save_row(
             app,
@@ -1579,9 +1301,7 @@ fn saves(app: &App, kit: &Kit) -> El {
         .filter(|slot| slot.id != "default" && !slot.is_builtin())
         .peekable();
     if imported.peek().is_some() {
-        list = list
-            .child(col().py(6.0).child(astryx::divider(kit).key("saves-imported-divider")))
-            .child(medium(kit, "Imported Saves"));
+        list = list.child(astryx::section(kit, "Imported Saves", None).pt(12.0).key("saves-imported"));
         for slot in imported {
             list = list.child(save_row(app, kit, slot, ""));
         }
@@ -1590,6 +1310,7 @@ fn saves(app: &App, kit: &Kit) -> El {
         kit,
         "saves-page",
         "Saves",
+        "Your own progress, the built-in save and the ones you imported.",
         action(
             kit,
             "import-save",
@@ -1623,77 +1344,70 @@ fn trophies(app: &App, kit: &Kit) -> El {
                 .transition(Transition::none()),
         );
     }
-    let page = page_frame(kit, "trophies-page", "Trophies", summary_el)
-        .child(muted(kit, &app.selected.label));
+    let page = page_frame(kit, "trophies-page", "Trophies", &app.selected.label, summary_el);
     if !valid_slot {
         return page.child(body(kit, "This save slot could not be found.").color(kit.c.danger.fg));
     }
     match &app.trophies.catalog {
-        Some(Ok(rows)) => {
-            let headings = row()
-                .gap(12.0)
-                .pl(10.0)
-                .pr(24.0)
-                .h(32.0)
-                .center_y()
-                .fill(kit.c.layer_01)
-                .child(el().w(36.0))
-                .child(medium(kit, "Trophy").grow(1.0))
-                .child(medium(kit, "Tier").w(100.0))
-                .child(medium(kit, "Status").w(STATUS_WIDTH));
-            let list = col().w_full().children(rows.iter().map(|t| {
-                let unlocked = app.trophies.unlocked.contains(&t.id);
-                let tier = match t.tier {
-                    Tier::Platinum => "Platinum",
-                    Tier::Gold => "Gold",
-                    Tier::Silver => "Silver",
-                    Tier::Bronze => "Bronze",
-                };
-                let ink = rune::color::hex(tier_color(t.tier)).unwrap_or(kit.c.text_base);
-                let (status, status_icon, status_color) = if unlocked {
-                    ("Unlocked", &icons::CHECK, kit.c.success.fg)
-                } else {
-                    ("Locked", &icons::LOCK, kit.c.text_muted)
-                };
-                row()
-                    .key(format!("trophy-{}", t.id))
-                    .w_full()
-                    .gap(12.0)
-                    .center_y()
-                    .px(10.0)
-                    .py(6.0)
-                    .child(art(t.icon.as_ref(), 36.0, 36.0).opacity(if unlocked {
-                        1.0
-                    } else {
-                        0.5
-                    }))
-                    .child(
-                        col()
-                            .grow(1.0)
-                            .min_w(0.0)
-                            .gap(3.0)
-                            .child(medium(kit, &t.name))
-                            .child(muted(kit, &t.detail)),
-                    )
-                    .child(body(kit, tier).color(ink).w(100.0))
-                    .child(
-                        row()
-                            .w(STATUS_WIDTH)
-                            .gap(6.0)
-                            .center_y()
-                            .child(
-                                rune::icon(status_icon, 15.0)
-                                    .color(status_color)
-                                    .a11y_hidden(),
-                            )
-                            .child(body(kit, status).color(status_color)),
-                    )
-            }));
-            page.child(headings).child(
-                scroll(kit, "trophies-scroll", list.pr(14.0)).transition(enter_only(
-                    Transition::offset(0.0, 8.0).combined(Transition::opacity()),
-                )),
+        Some(Ok(_)) => {
+            let mut style = TableStyle::from_kit(kit);
+            style.row_height = 52.0;
+            let table = Table::new(
+                |app: &App| &app.trophy_table,
+                |app: &mut App| &mut app.trophy_table,
+                |app: &App| app.trophies.catalog.as_ref().and_then(|c| c.as_ref().ok()).map_or(0, Vec::len),
+                |app: &App, i| app.trophies.catalog.as_ref().and_then(|c| c.as_ref().ok()).map_or("".into(), |rows| rows[i].id.to_string().into()),
             )
+            .style(style)
+            .column(TableColumn::new("icon", "").width(56.0))
+            .column(TableColumn::new("trophy", "Trophy").flex(1.0))
+            .column(TableColumn::new("tier", "Tier").width(100.0))
+            .column(TableColumn::new("status", "Status").width(STATUS_WIDTH))
+            .cell(move |app: &App, i, column| {
+                let Some(t) = app.trophies.catalog.as_ref().and_then(|c| c.as_ref().ok()).and_then(|rows| rows.get(i)) else {
+                    return Cell::text("");
+                };
+                let unlocked = app.trophies.unlocked.contains(&t.id);
+                let k = ui::theme();
+                // Each tier's own metal colour: data, not theme.
+                let ink = rune::color::hex(tier_color(t.tier)).unwrap_or(k.c.text_base);
+                match column {
+                    "icon" => Cell::el(
+                        match &t.icon {
+                            Some(image) => art(Some(image), 36.0, 36.0),
+                            // A game without trophy art gets the tier's trophy glyph.
+                            None => el()
+                                .size(36.0, 36.0)
+                                .center()
+                                .radius(k.radius.md)
+                                .fill(k.c.layer_02)
+                                .child(rune::icon(&icons::TROPHY, 18.0).color(ink).a11y_hidden()),
+                        }
+                        .opacity(if unlocked { 1.0 } else { 0.5 }),
+                    ),
+                    "trophy" => Cell::el(
+                        col().min_w(0.0).gap(3.0).child(medium(k, &t.name)).child(muted(k, &t.detail).truncate()),
+                    ),
+                    "tier" => {
+                        let tier = match t.tier {
+                            Tier::Platinum => "Platinum",
+                            Tier::Gold => "Gold",
+                            Tier::Silver => "Silver",
+                            Tier::Bronze => "Bronze",
+                        };
+                        Cell::el(body(k, tier).color(ink))
+                    }
+                    _ => Cell::el(if unlocked {
+                        astryx::status_badge(k, &icons::CHECK, "Unlocked", Some(k.c.success))
+                    } else {
+                        astryx::status_badge(k, &icons::LOCK, "Locked", None)
+                    }),
+                }
+            })
+            .build(app, kit);
+            page.child(el().w_full().grow(1.0).min_h(0.0).pb(16.0).child(table).transition(enter_only(
+                Transition::offset(0.0, 8.0).combined(Transition::opacity()),
+            )))
         }
         Some(Err(error)) => page
             .child(body(kit, "Could Not Load Trophies").color(kit.c.danger.fg))

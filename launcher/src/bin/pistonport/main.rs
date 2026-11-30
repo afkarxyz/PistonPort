@@ -2,6 +2,7 @@
 
 mod astryx;
 mod icons;
+mod kit;
 mod profile;
 mod trophies;
 #[allow(dead_code)]
@@ -65,7 +66,6 @@ enum GamepadAction {
 #[derive(Clone)]
 enum Message {
     Page(Page),
-    SettingsTab(SettingsTab),
     Pick(Picker),
     Picked(Picker, Option<PathBuf>),
     Inspected(String, Result<GameSource, String>, bool),
@@ -168,6 +168,7 @@ struct App {
     slots: Vec<Slot>,
     selected: Slot,
     trophies: TrophyPage,
+    trophy_table: astryx::TableState,
     menu: Option<String>,
     toast: Option<ToastNotice>,
     toast_seq: u64,
@@ -238,6 +239,7 @@ impl App {
             slots,
             selected,
             trophies: TrophyPage::default(),
+            trophy_table: astryx::TableState::new().key("trophies"),
             menu: None,
             toast,
             toast_seq: 1,
@@ -259,6 +261,7 @@ impl App {
     /// a headless `--snap`, as `PISTONPORT_SMOKE_TOAST` shows a toast.
     fn smoke_page(&mut self) {
         let page = match std::env::var("PISTONPORT_SMOKE_PAGE").as_deref() {
+            Ok("welcome") => Page::Welcome,
             Ok("garage") => Page::Garage,
             Ok("settings") => Page::Settings,
             Ok("controls") => Page::Controls,
@@ -289,7 +292,27 @@ impl App {
         });
         #[cfg(windows)]
         start_gamepad_poller(self.handle.clone(), self.playing_flag.clone());
-        if !self.source.text.is_empty() {
+        if self.page == Page::Trophies {
+            // A headless run has no game runtime to read trophies from: show sample ones.
+            if std::env::var_os("PISTONPORT_SMOKE_PAGE").is_none() {
+                self.open_trophies();
+            } else {
+                use trophy_data::Tier;
+                let sample = [
+                    (0, "Piston Cup Champion", "Win every cup in Story Mode.", Tier::Platinum),
+                    (1, "Master of Skills", "Complete all 136 skill checks.", Tier::Gold),
+                    (2, "Drift King", "Drift for 1 km in a single race.", Tier::Silver),
+                    (3, "First Win", "Win your first race.", Tier::Bronze),
+                    (4, "Stunt Show", "Land 20 tricks in a row.", Tier::Bronze),
+                ];
+                self.trophies.catalog = Some(Ok(sample
+                    .into_iter()
+                    .map(|(id, name, detail, tier)| Trophy { id, name: name.into(), detail: detail.into(), tier, icon: None })
+                    .collect()));
+                self.trophies.unlocked = [0, 1, 3].into_iter().collect();
+            }
+        }
+        if !self.source.text.is_empty() && std::env::var_os("PISTONPORT_SMOKE_PAGE").is_none() {
             self.busy = true;
             self.report("Loading Cars 3: Driven to Win…", false);
             self.inspect(self.source.text.clone(), false);
@@ -590,10 +613,6 @@ impl App {
                 if page == Page::Trophies {
                     self.open_trophies();
                 }
-            }
-            Message::SettingsTab(tab) => {
-                self.settings_tab = tab;
-                self.menu = None;
             }
             Message::Pick(kind) if !self.busy => self.choose(kind),
             Message::Picked(kind, picked) => {

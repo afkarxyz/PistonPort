@@ -14,8 +14,8 @@ fs2 = "0.4"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 rfd = "0.17"
 tempfile = "3"
-rune = { git = "https://github.com/anomalyco/rune", rev = "c92399f51528be7fd49a7d9937865f9037f44337", default-features = false, features = ["accessibility", "embedded-fonts", "tooling"] }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "c92399f51528be7fd49a7d9937865f9037f44337", default-features = false }
+rune = { git = "https://github.com/anomalyco/rune", rev = "81d3d06787be1ad5633aeef729aa476c806b0b0d", default-features = false, features = ["accessibility", "embedded-fonts", "tooling"] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "81d3d06787be1ad5633aeef729aa476c806b0b0d", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
@@ -23,11 +23,13 @@ windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_Syste
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
 
-# Rune uses these Windows and text pipeline fixes from the same revision.
+# Rune uses these Windows and text pipeline fixes from the same revision, which is the one
+# the vendored Astryx (src/bin/pistonport/astryx) was tested with.
 [patch.crates-io]
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "c92399f51528be7fd49a7d9937865f9037f44337" }
-winit = { git = "https://github.com/anomalyco/rune", rev = "c92399f51528be7fd49a7d9937865f9037f44337" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "c92399f51528be7fd49a7d9937865f9037f44337" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "c92399f51528be7fd49a7d9937865f9037f44337" }
-accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "c92399f51528be7fd49a7d9937865f9037f44337" }
-accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "c92399f51528be7fd49a7d9937865f9037f44337" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "81d3d06787be1ad5633aeef729aa476c806b0b0d" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "81d3d06787be1ad5633aeef729aa476c806b0b0d" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "81d3d06787be1ad5633aeef729aa476c806b0b0d" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "81d3d06787be1ad5633aeef729aa476c806b0b0d" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "81d3d06787be1ad5633aeef729aa476c806b0b0d" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "81d3d06787be1ad5633aeef729aa476c806b0b0d" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "81d3d06787be1ad5633aeef729aa476c806b0b0d" }

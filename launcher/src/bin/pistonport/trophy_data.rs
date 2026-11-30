@@ -66,10 +66,11 @@ pub fn parse_trp_icons(data: &[u8]) -> BTreeMap<u32, Vec<u8>> {
         let Some(end) = offset.checked_add(size) else {
             continue;
         };
-        if size > 0 && end <= data.len() as u64 {
-            if let Some(png) = data.get(offset as usize..end as usize) {
-                icons.insert(id, png.to_vec());
-            }
+        if size > 0
+            && end <= data.len() as u64
+            && let Some(png) = data.get(offset as usize..end as usize)
+        {
+            icons.insert(id, png.to_vec());
         }
     }
     icons
