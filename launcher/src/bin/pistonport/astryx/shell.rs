@@ -85,13 +85,15 @@ pub fn status_bar(k: &Kit, status: El, trailing: Vec<El>) -> El {
 /// A card offering something to do: a title and a line of detail on the left, `actions` on the
 /// right (wrapping under the words on a narrow window).
 pub fn action_card(k: &Kit, key: &str, title: &str, detail: &str, actions: Vec<El>) -> El {
-    let words = col()
+    let mut words = col()
         .grow(1.0)
         .shrink()
         .min_w(220.0)
         .gap(LAYOUT.spacing.text)
-        .child(text(title.to_owned()).font(k.ty.body_medium).color(k.c.text_strong).wrap())
-        .child(text(detail.to_owned()).font(k.ty.small).color(k.c.text_muted).wrap());
+        .child(text(title.to_owned()).font(k.ty.body_medium).color(k.c.text_strong).wrap());
+    if !detail.is_empty() {
+        words = words.child(text(detail.to_owned()).font(k.ty.small).color(k.c.text_muted).wrap());
+    }
     row()
         .key(key.to_owned())
         .role("group")

@@ -23,6 +23,30 @@ pub fn page(key: &'static str) -> El {
 
 /// Page title with a one-line description and actions on the right.
 pub fn page_header(k: &Kit, title: &str, subtitle: &str, actions: Vec<El>) -> El {
+    if subtitle.is_empty() {
+        let mut head = row()
+            .key("page-head")
+            .w_full()
+            .gap(LAYOUT.spacing.group)
+            .center_y()
+            .flex_wrap()
+            .child(
+                col()
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(LAYOUT.page.header_min_width)
+                    .child(
+                        text(title.to_owned())
+                            .role("heading")
+                            .font(k.heading)
+                            .color(k.c.text_strong),
+                    ),
+            );
+        for action in actions {
+            head = head.child(action);
+        }
+        return head;
+    }
     page_header_with_subtitle(
         k,
         title,

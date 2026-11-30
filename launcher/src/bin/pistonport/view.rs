@@ -653,7 +653,7 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
                 kit,
                 "presets",
                 "Quick Presets",
-                "Resolution, frame rate and quality in one choice.",
+                "",
                 vec![
                     preset_button(kit, "preset-handheld", "Handheld (720p)", Preset::Handheld, active),
                     preset_button(kit, "preset-balanced", "Balanced (1080p)", Preset::Balanced, active),
@@ -1124,7 +1124,7 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
             active.then_some(Message::Save),
             ButtonVariant::Contrast,
         ));
-    page_frame(kit, "settings-page", "Settings", "Graphics, upscaling, gameplay and the game source.", header_actions)
+    page_frame(kit, "settings-page", "Settings", "", header_actions)
         .child(tab_bar)
         .child(
             scroll(kit, scroll_key, content.pb(12.0)).transition(enter_only(
@@ -1236,7 +1236,7 @@ fn controls(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
             .key(input.virtual_button),
         );
     }
-    page_frame(kit, "controls-page", "Controls", "Keyboard, DualShock and Xbox bindings for each action.", actions)
+    page_frame(kit, "controls-page", "Controls", "", actions)
         .child(headings)
         .child(scroll(kit, "controls-scroll", list.pr(14.0)))
 }
@@ -1310,7 +1310,7 @@ fn saves(app: &App, kit: &Kit) -> El {
         kit,
         "saves-page",
         "Saves",
-        "Your own progress, the built-in save and the ones you imported.",
+        "",
         action(
             kit,
             "import-save",
