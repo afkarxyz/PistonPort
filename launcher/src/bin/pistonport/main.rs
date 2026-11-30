@@ -213,7 +213,7 @@ impl App {
                     crash_action: false,
                 })
             });
-        Self {
+        let mut app = Self {
             settings: Settings::load(&paths.profile),
             hardware: HardwareInfo::default(),
             update_info: None,
@@ -250,7 +250,31 @@ impl App {
                 "Ready to Play".into()
             },
             error: false,
-        }
+        };
+        app.smoke_page();
+        app
+    }
+
+    /// `PISTONPORT_SMOKE_PAGE=settings` (and `PISTONPORT_SMOKE_TAB=system`) opens that page for
+    /// a headless `--snap`, as `PISTONPORT_SMOKE_TOAST` shows a toast.
+    fn smoke_page(&mut self) {
+        let page = match std::env::var("PISTONPORT_SMOKE_PAGE").as_deref() {
+            Ok("garage") => Page::Garage,
+            Ok("settings") => Page::Settings,
+            Ok("controls") => Page::Controls,
+            Ok("saves") => Page::Saves,
+            Ok("trophies") => Page::Trophies,
+            _ => return,
+        };
+        self.page = page;
+        self.busy = false;
+        self.status = "Ready to Play".into();
+        self.settings_tab = match std::env::var("PISTONPORT_SMOKE_TAB").as_deref() {
+            Ok("upscaling") => SettingsTab::Upscaling,
+            Ok("gameplay") => SettingsTab::Gameplay,
+            Ok("system") => SettingsTab::System,
+            _ => SettingsTab::Graphics,
+        };
     }
 
     fn setup(&mut self, wake: Waker) {
