@@ -1145,9 +1145,9 @@ fn control_columns(action: El, keyboard: El, playstation: El, xbox: El) -> El {
         .gap(12.0)
         .px(10.0)
         .child(el().grow(1.0).min_w(0.0).child(action))
-        .child(el().w(148.0).child(keyboard))
-        .child(el().w(196.0).child(playstation))
-        .child(el().w(136.0).child(xbox))
+        .child(el().w(144.0).child(keyboard))
+        .child(el().w(182.0).child(playstation))
+        .child(el().w(182.0).child(xbox))
 }
 
 fn controls(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
@@ -1188,7 +1188,7 @@ fn controls(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
         "Steer Left",
         &app.key_steer_left,
         key_options.clone(),
-        136.0,
+        132.0,
         Placement::BottomStart,
         app,
         kit,
@@ -1200,7 +1200,7 @@ fn controls(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
         "Steer Right",
         &app.key_steer_right,
         key_options.clone(),
-        136.0,
+        132.0,
         Placement::BottomStart,
         app,
         kit,
@@ -1259,7 +1259,7 @@ fn controls(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
             input.action,
             &app.key_map[index],
             key_options.clone(),
-            136.0,
+            132.0,
             Placement::BottomStart,
             app,
             kit,
@@ -1271,7 +1271,23 @@ fn controls(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
             input.action,
             assigned.label,
             DEFAULT_PAD.iter().map(|p| (*p, p.label.into())).collect(),
-            147.0,
+            142.0,
+            Placement::BottomStart,
+            app,
+            kit,
+            overlays,
+            move |pad| Message::Map(index, pad),
+        );
+        let xbox_select = selection(
+            &format!("xbox-{}", input.virtual_button),
+            input.action,
+            XBOX_LABELS[mapped],
+            DEFAULT_PAD
+                .iter()
+                .enumerate()
+                .map(|(i, p)| (*p, XBOX_LABELS[i].into()))
+                .collect(),
+            142.0,
             Placement::BottomStart,
             app,
             kit,
@@ -1291,7 +1307,7 @@ fn controls(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
                     .gap(7.0)
                     .center_y()
                     .child(art(xbox, 21.0, 21.0))
-                    .child(body(kit, XBOX_LABELS[mapped])),
+                    .child(xbox_select),
             )
             .key(input.virtual_button),
         );
