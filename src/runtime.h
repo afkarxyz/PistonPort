@@ -108,6 +108,8 @@ uintptr_t runtime_audio_resolve(const char *name);
 void runtime_audio_report(void);
 uintptr_t runtime_pad_resolve(const char *name);
 void runtime_pad_report(void);
+/* Bitmask (bits 0..3) of active local user/controller slots; bit 0 (Player 1) is always set. */
+unsigned runtime_pad_connected_mask(void);
 /* Kratos' object, stored by the player hook (src/player_hook.h); 0 until he first moves. */
 extern uintptr_t runtime_player_object;
 /* probe --gamepad: prints one "Gamepad:" line for the first pad found (returns 1) or none (0). */

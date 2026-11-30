@@ -34,7 +34,8 @@
 #define ERR_INVALID_HANDLE ((int32_t)0x80920003)
 #define ERR_ALREADY_OPENED ((int32_t)0x80920004)
 #define ERR_NOT_INITIALIZED ((int32_t)0x80920005)
-#define PAD_HANDLE 1
+#define ERR_DEVICE_NOT_CONNECTED ((int32_t)0x80920008)
+enum { MAX_PADS = 4 };
 
 enum {
     BTN_L3=0x2, BTN_R3=0x4, BTN_OPTIONS=0x8, BTN_UP=0x10, BTN_RIGHT=0x20, BTN_DOWN=0x40, BTN_LEFT=0x80,
@@ -80,11 +81,33 @@ _Static_assert(__builtin_offsetof(PadData,touches)==60,"OrbisPadData touch offse
 _Static_assert(__builtin_offsetof(PadData,timestamp)==80,"OrbisPadData timestamp offset");
 _Static_assert(sizeof(ControllerInfo)==28,"OrbisPadControllerInformation layout");
 
+typedef struct {
+    int opened;
+    SDL_Gamepad *gamepad;
+    SDL_JoystickID sdl_id;
+    uint8_t connected_count;
+    int xinput_slot; /* -1 when unbound (Win32 XInput fallback) */
+    struct { uint8_t rgb[3]; bool set; SDL_Gamepad *applied_to; } light_bar;
+    struct { int side; uint64_t pressed, released; } click;
+    uint32_t pad_held;
+    SDL_Gamepad *motion_enabled_for;
+} PadSlot;
+
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
-static int initialized, opened, sdl_ready;
-static SDL_Gamepad *gamepad;
+static int initialized, sdl_ready;
 static size_t reads;
-static uint8_t connected_count;
+static PadSlot slots[MAX_PADS]={
+    {.xinput_slot=-1,.click={-1,0,0}},
+    {.xinput_slot=-1,.click={-1,0,0}},
+    {.xinput_slot=-1,.click={-1,0,0}},
+    {.xinput_slot=-1,.click={-1,0,0}},
+};
+static const uint8_t default_player_rgb[MAX_PADS][3]={
+    {0,0,255}, {255,0,0}, {0,255,0}, {255,0,255}
+};
+static int handle_to_slot(int32_t handle) {
+    return (handle>=1 && handle<=MAX_PADS && slots[handle-1].opened) ? (handle-1) : -1;
+}
 
 static uint64_t now_us(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (uint64_t)t.tv_sec*1000000u+(uint64_t)t.tv_nsec/1000u; }
 static uint8_t axis(int16_t v) { int x=(v+32768)>>8; return (uint8_t)(x<0 ? 0 : x>255 ? 255 : x); }
@@ -100,9 +123,7 @@ static uint16_t touch_axis(float v, int max) {
  * that comes and goes with the button. The side is chosen when the click starts and kept: the
  * right source with L1 held is a left click (photo mode on pads without a touchpad). */
 enum { CLICK_LEAD_US=50000, CLICK_HOLD_US=50000, CLICK_TAIL_US=100000 };
-static struct { int side; uint64_t pressed, released; } click={-1,0,0};
-static uint32_t pad_held; /* the buttons of the last read that came from the gamepad */
-static void play_click(PadData *d) {
+static void play_click(PadSlot *slot, PadData *d) {
     const uint64_t now=d->timestamp;
     uint32_t sources=d->buttons & (CLICK_LEFT|CLICK_RIGHT);
     d->buttons&=~(CLICK_LEFT|CLICK_RIGHT);
@@ -111,48 +132,85 @@ static void play_click(PadData *d) {
         sources|=CLICK_LEFT;
     }
     const int side=(sources & CLICK_LEFT) ? 0 : (sources & CLICK_RIGHT) ? !(d->buttons & BTN_L1) : -1;
-    if (side>=0 && (click.side<0 || click.released)) { click.side=side; click.pressed=now; click.released=0; }
-    else if (side<0 && click.side>=0 && !click.released) click.released=now;
-    if (click.side<0) return;
-    const uint64_t down=click.pressed+CLICK_LEAD_US;
+    if (side>=0 && (slot->click.side<0 || slot->click.released)) { slot->click.side=side; slot->click.pressed=now; slot->click.released=0; }
+    else if (side<0 && slot->click.side>=0 && !slot->click.released) slot->click.released=now;
+    if (slot->click.side<0) return;
+    const uint64_t down=slot->click.pressed+CLICK_LEAD_US;
     uint64_t up=down+CLICK_HOLD_US;
-    if (!click.released) up=UINT64_MAX;
-    else if (click.released>up) up=click.released;
-    if (now>=up && now-up>=CLICK_TAIL_US) { click.side=-1; return; }
+    if (!slot->click.released) up=UINT64_MAX;
+    else if (slot->click.released>up) up=slot->click.released;
+    if (now>=up && now-up>=CLICK_TAIL_US) { slot->click.side=-1; return; }
     if (d->touch_count<2) {
-        d->touches[d->touch_count]=(PadTouch){.x=click.side ? 1440 : 480,.y=471,.id=d->touch_count};
+        d->touches[d->touch_count]=(PadTouch){.x=slot->click.side ? 1440 : 480,.y=471,.id=d->touch_count};
         ++d->touch_count;
     }
     if (now>=down && now<up) d->buttons|=BTN_TOUCHPAD;
 }
 
-/* Last light bar colour the game asked for, and the pad it was last written to (so a pad that
- * reconnects gets it again). Called under lock. */
-static struct { uint8_t rgb[3]; bool set; SDL_Gamepad *applied_to; } light_bar;
 /* Writes the game's light bar colour to the pad, once per pad. Pads without an RGB LED are skipped. */
-static void apply_light_bar(SDL_Gamepad *g) {
-    if (!g || !light_bar.set || light_bar.applied_to==g) return;
-    light_bar.applied_to=g;
+static void apply_light_bar(PadSlot *slot) {
+    SDL_Gamepad *g=slot->gamepad;
+    if (!g || !slot->light_bar.set || slot->light_bar.applied_to==g) return;
+    slot->light_bar.applied_to=g;
     if (SDL_GetBooleanProperty(SDL_GetGamepadProperties(g),SDL_PROP_GAMEPAD_CAP_RGB_LED_BOOLEAN,false))
-        SDL_SetGamepadLED(g,light_bar.rgb[0],light_bar.rgb[1],light_bar.rgb[2]);
+        SDL_SetGamepadLED(g,slot->light_bar.rgb[0],slot->light_bar.rgb[1],slot->light_bar.rgb[2]);
 }
 
-/* Opens the first gamepad SDL knows about; called under lock. */
-static SDL_Gamepad *current_gamepad(void) {
+/* Keeps slots[0..MAX_PADS-1] synchronized with connected SDL3 gamepads; called under lock.
+ * Returns the number of SDL3 gamepads currently open across all slots. */
+static int sync_gamepads_locked(void) {
     if (!sdl_ready) sdl_ready = SDL_WasInit(SDL_INIT_GAMEPAD) ? 1 : SDL_InitSubSystem(SDL_INIT_GAMEPAD) ? 1 : -1;
-    if (sdl_ready<0) return NULL;
-    if (gamepad && !SDL_GamepadConnected(gamepad)) { SDL_CloseGamepad(gamepad); gamepad=NULL; light_bar.applied_to=NULL; ds_forget(); }
-    if (!gamepad) {
-        int count=0;
-        SDL_JoystickID *ids=SDL_GetGamepads(&count);
-        if (ids && count>0) {
-            gamepad=SDL_OpenGamepad(ids[0]);
-            if (gamepad) { ++connected_count; printf("Runtime: gamepad connected: %s\n",SDL_GetGamepadName(gamepad)); }
+    if (sdl_ready<0) return 0;
+    for (int s=0;s<MAX_PADS;++s) {
+        if (slots[s].gamepad && !SDL_GamepadConnected(slots[s].gamepad)) {
+            printf("Runtime: gamepad disconnected (player %d)\n",s+1);
+            SDL_CloseGamepad(slots[s].gamepad);
+            slots[s].gamepad=NULL;
+            slots[s].sdl_id=0;
+            slots[s].light_bar.applied_to=NULL;
+            slots[s].motion_enabled_for=NULL;
+            if (s==0) ds_forget();
         }
-        SDL_free(ids);
     }
-    apply_light_bar(gamepad);
-    return gamepad;
+    int count=0;
+    SDL_JoystickID *ids=SDL_GetGamepads(&count);
+    for (int i=0;ids && i<count;++i) {
+        bool already=false;
+        for (int s=0;s<MAX_PADS;++s) {
+            if (slots[s].gamepad && slots[s].sdl_id==ids[i]) { already=true; break; }
+        }
+        if (already) continue;
+        for (int s=0;s<MAX_PADS;++s) {
+            if (!slots[s].gamepad) {
+                SDL_Gamepad *g=SDL_OpenGamepad(ids[i]);
+                if (g) {
+                    slots[s].gamepad=g;
+                    slots[s].sdl_id=ids[i];
+                    ++slots[s].connected_count;
+                    if (!slots[s].light_bar.set) {
+                        memcpy(slots[s].light_bar.rgb,default_player_rgb[s],3);
+                        slots[s].light_bar.set=true;
+                    }
+                    slots[s].light_bar.applied_to=NULL;
+                    printf("Runtime: gamepad connected (player %d): %s\n",s+1,SDL_GetGamepadName(g));
+                }
+                break;
+            }
+        }
+    }
+    SDL_free(ids);
+    int open_count=0;
+    for (int s=0;s<MAX_PADS;++s) {
+        if (slots[s].gamepad) {
+            apply_light_bar(&slots[s]);
+            ++open_count;
+        }
+    }
+    return open_count;
+}
+static SDL_Gamepad *current_gamepad_for(int slot) {
+    sync_gamepads_locked();
+    return (slot>=0 && slot<MAX_PADS) ? slots[slot].gamepad : NULL;
 }
 /* Button sources: a host button or key and the PS4 button it presses. The defaults below can be
  * changed per PS4 button with SPARTAN_PAD_MAP (gamepad) and SPARTAN_KEY_MAP (keyboard), e.g.
@@ -241,7 +299,6 @@ typedef uint32_t (WINAPI *WinXInputSetStateFn)(uint32_t user_index, WinXInputVib
 static int win_xinput_ready;
 static WinXInputGetStateFn win_xinput_get_state;
 static WinXInputSetStateFn win_xinput_set_state;
-static int win_xinput_slot = -1;
 
 static void win_xinput_init(void) {
     if (win_xinput_ready) return;
@@ -253,21 +310,41 @@ static void win_xinput_init(void) {
     win_xinput_set_state = (WinXInputSetStateFn)(void *)GetProcAddress(mod, "XInputSetState");
 }
 
-static bool win_xinput_poll(WinXInputState *out) {
+static void win_xinput_sync_locked(void) {
     win_xinput_init();
-    if (!win_xinput_get_state) return false;
-    if (win_xinput_slot >= 0) {
-        if (win_xinput_get_state((uint32_t)win_xinput_slot, out) == 0) return true;
-        win_xinput_slot = -1;
-    }
-    for (uint32_t i = 0; i < 4; ++i) {
-        if (win_xinput_get_state(i, out) == 0) {
-            win_xinput_slot = (int)i;
-            ++connected_count;
-            printf("Runtime: gamepad connected: XInput Controller (slot %u)\n", i);
-            return true;
+    if (!win_xinput_get_state) return;
+    WinXInputState st;
+    for (int s = 0; s < MAX_PADS; ++s) {
+        if (slots[s].xinput_slot >= 0) {
+            if (win_xinput_get_state((uint32_t)slots[s].xinput_slot, &st) != 0) {
+                slots[s].xinput_slot = -1;
+            }
         }
     }
+    for (uint32_t i = 0; i < MAX_PADS; ++i) {
+        if (win_xinput_get_state(i, &st) != 0) continue;
+        bool already = false;
+        for (int s = 0; s < MAX_PADS; ++s) {
+            if (slots[s].xinput_slot == (int)i) { already = true; break; }
+        }
+        if (already) continue;
+        for (int s = 0; s < MAX_PADS; ++s) {
+            if (slots[s].xinput_slot < 0) {
+                slots[s].xinput_slot = (int)i;
+                ++slots[s].connected_count;
+                printf("Runtime: gamepad connected (player %d): XInput Controller (slot %u)\n", s + 1, i);
+                break;
+            }
+        }
+    }
+}
+
+static bool win_xinput_poll_slot(int slot, WinXInputState *out) {
+    if (slot < 0 || slot >= MAX_PADS) return false;
+    win_xinput_sync_locked();
+    if (slots[slot].xinput_slot < 0 || !win_xinput_get_state) return false;
+    if (win_xinput_get_state((uint32_t)slots[slot].xinput_slot, out) == 0) return true;
+    slots[slot].xinput_slot = -1;
     return false;
 }
 
@@ -781,7 +858,7 @@ enum { HIT_FLASH_US=180000 };
 static struct { bool seen, flashing; uint32_t seq; float health; uint64_t until; } hit;
 /* Puts the light bar back to the colour the game set, or to the PS4 player 1 blue if it set none. */
 static void restore_light(SDL_Gamepad *g) {
-    if (light_bar.set) { light_bar.applied_to=NULL; apply_light_bar(g); }
+    if (slots[0].light_bar.set) { slots[0].light_bar.applied_to=NULL; apply_light_bar(&slots[0]); }
     else SDL_SetGamepadLED(g,0,0,255); /* the pad's own colour: player 1 blue */
 }
 /* Ends a finished flash, then starts one (red, HIT_FLASH_US) when the player's health dropped since
@@ -839,7 +916,11 @@ static bool r2_under_click; /* R2 is held but hidden from the game, short of the
 /* atexit hook: frees both triggers, since the pad keeps an effect until the next one. */
 static void restore_triggers(void) {
     const DsTrigger off=ds_trigger_off();
-    if (gamepad && SDL_WasInit(SDL_INIT_GAMEPAD) && SDL_GamepadConnected(gamepad)) ds_set_triggers(gamepad,&off,&off);
+    if (!SDL_WasInit(SDL_INIT_GAMEPAD)) return;
+    for (int s=0;s<MAX_PADS;++s) {
+        if (slots[s].gamepad && SDL_GamepadConnected(slots[s].gamepad))
+            ds_set_triggers(slots[s].gamepad,&off,&off);
+    }
 }
 /* Gives R2 its click and the left trigger none; true while the effect is on the pad. The first
  * effect that reaches the pad also registers restore_triggers to run at exit. */
@@ -859,7 +940,6 @@ static bool update_triggers(SDL_Gamepad *g) {
  * left or right turns the view, tilting it up or down raises or lowers it (SDL's gyro x is
  * pitch, y is yaw; a stick up is a smaller value). The pitch sign was checked on a DualSense. */
 enum { GYRO_DEADZONE_MILLI=40, GYRO_STICK_PER_RAD=64 };
-static SDL_Gamepad *motion_enabled_for;
 /* A stick value moved by `delta` steps, kept within 0..255. */
 static uint8_t add_stick(uint8_t value, float delta) {
     const float x=(float)value+delta;
@@ -867,9 +947,9 @@ static uint8_t add_stick(uint8_t value, float delta) {
 }
 /* Switches the pad's sensors on once per pad and copies gyro and acceleration into the pad data;
  * with gyroaim and L2 held, adds the gyro (past a small deadzone) to the right stick. */
-static void update_motion(SDL_Gamepad *g, PadData *d) {
-    if (motion_enabled_for!=g) {
-        motion_enabled_for=g;
+static void update_motion(PadSlot *slot, SDL_Gamepad *g, PadData *d) {
+    if (slot->motion_enabled_for!=g) {
+        slot->motion_enabled_for=g;
         if (SDL_GamepadHasSensor(g,SDL_SENSOR_GYRO)) SDL_SetGamepadSensorEnabled(g,SDL_SENSOR_GYRO,true);
         if (SDL_GamepadHasSensor(g,SDL_SENSOR_ACCEL)) SDL_SetGamepadSensorEnabled(g,SDL_SENSOR_ACCEL,true);
     }
@@ -932,7 +1012,7 @@ static void update_dualsense(SDL_Gamepad *g, PadData *d) {
         const DsTrigger off=ds_trigger_off();
         ds_set_triggers(g,&off,&off);
     }
-    if (features & DS_MOTION) update_motion(g,d);
+    if (features & DS_MOTION) update_motion(&slots[0],g,d);
 }
 /* Also while the settings menu is open, where its gain slider is. */
 static void update_speaker(SDL_Gamepad *g) {
@@ -941,26 +1021,42 @@ static void update_speaker(SDL_Gamepad *g) {
     if (ds_set_speaker(g,gain,ds_jack_plugged())) speaker_beep(gain);
 }
 
-/* One sample of the host's pad and keyboard as PS4 pad data. A neutral pad stays when the settings
- * menu has the input. */
-static void sample_host(PadData *d) {
+/* One sample of a host pad slot (and keyboard fallback for Player 1) as PS4 pad data.
+ * A neutral pad stays when the settings menu has the input. */
+static void sample_host(int slot_idx, PadData *d) {
+    PadSlot *slot=&slots[slot_idx];
     memset(d,0,sizeof(*d));
     d->left_x=d->left_y=d->right_x=d->right_y=128;
     d->orientation[3]=1.0f;
-    d->connected=1; d->connected_count=connected_count ? connected_count : 1;
     d->timestamp=now_us();
-    SDL_Gamepad *g=current_gamepad();
-    pad_held=0;
-    watch_wheel();
-    if (g) update_speaker(g);
-    if (spartanportgpu_overlay_captures_input()) { drop_wheel(); return; } /* settings menu open: neutral input */
-    const bool *k=SDL_WasInit(SDL_INIT_VIDEO) ? SDL_GetKeyboardState(NULL) : NULL;
+    const int sdl_count=sync_gamepads_locked();
+    SDL_Gamepad *g=slot->gamepad;
+    slot->pad_held=0;
+    if (slot_idx==0) {
+        watch_wheel();
+        if (g) update_speaker(g);
+    }
+    bool phys_connected=(g!=NULL);
+#ifdef _WIN32
+    WinXInputState xi;
+    bool have_xinput=false;
+    if (!g && sdl_count==0) {
+        have_xinput=win_xinput_poll_slot(slot_idx,&xi);
+        if (have_xinput) phys_connected=true;
+    }
+#endif
+    d->connected=(slot_idx==0 || phys_connected) ? 1 : 0;
+    d->connected_count=slot->connected_count ? slot->connected_count : (slot_idx==0 ? 1 : 0);
+    if (spartanportgpu_overlay_captures_input()) {
+        if (slot_idx==0) drop_wheel();
+        return; /* settings menu open: neutral input */
+    }
     load_button_maps();
     if (g) {
         for (size_t i=0;i<pad_map.count;++i)
             if (pad_source_down(g,pad_map.entries[i].source)) d->buttons|=pad_map.entries[i].ps;
         const uint32_t mapped=d->buttons;
-        pad_held=mapped;
+        slot->pad_held=mapped;
         d->left_x=axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_LEFTX)); d->left_y=axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_LEFTY));
         d->right_x=axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHTX)); d->right_y=axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHTY));
         apply_deadzone(&d->left_x,&d->left_y,stick_deadzone[0]);
@@ -982,32 +1078,32 @@ static void sample_host(PadData *d) {
                 }
             }
         }
-        update_dualsense(g,d);
+        if (slot_idx==0) update_dualsense(g,d);
+        else if (ds_is_dualsense(g) && (ds_features() & DS_MOTION)) update_motion(slot,g,d);
     }
 #ifdef _WIN32
-    else {
-        WinXInputState xi;
-        if (win_xinput_poll(&xi)) {
-            const WinXInputGamepad *xg=&xi.gamepad;
-            for (size_t i=0;i<pad_map.count;++i)
-                if (win_xinput_source_down(xg,pad_map.entries[i].source)) d->buttons|=pad_map.entries[i].ps;
-            const uint32_t mapped=d->buttons;
-            pad_held=mapped;
-            d->left_x=axis(xg->thumb_lx); d->left_y=axis(win_xinput_neg_y(xg->thumb_ly));
-            d->right_x=axis(xg->thumb_rx); d->right_y=axis(win_xinput_neg_y(xg->thumb_ry));
-            apply_deadzone(&d->left_x,&d->left_y,stick_deadzone[0]);
-            apply_deadzone(&d->right_x,&d->right_y,stick_deadzone[1]);
-            if (!trigger_mapped[0]) d->l2=xg->left_trigger;
-            if (!trigger_mapped[1]) d->r2=xg->right_trigger;
-            if (d->l2>TRIGGER_DOWN) d->buttons|=BTN_L2;
-            if (d->r2>TRIGGER_DOWN) d->buttons|=BTN_R2;
-            if (mapped & BTN_L2) d->l2=255;
-            if (mapped & BTN_R2) d->r2=255;
-        }
+    else if (have_xinput) {
+        const WinXInputGamepad *xg=&xi.gamepad;
+        for (size_t i=0;i<pad_map.count;++i)
+            if (win_xinput_source_down(xg,pad_map.entries[i].source)) d->buttons|=pad_map.entries[i].ps;
+        const uint32_t mapped=d->buttons;
+        slot->pad_held=mapped;
+        d->left_x=axis(xg->thumb_lx); d->left_y=axis(win_xinput_neg_y(xg->thumb_ly));
+        d->right_x=axis(xg->thumb_rx); d->right_y=axis(win_xinput_neg_y(xg->thumb_ry));
+        apply_deadzone(&d->left_x,&d->left_y,stick_deadzone[0]);
+        apply_deadzone(&d->right_x,&d->right_y,stick_deadzone[1]);
+        if (!trigger_mapped[0]) d->l2=xg->left_trigger;
+        if (!trigger_mapped[1]) d->r2=xg->right_trigger;
+        if (d->l2>TRIGGER_DOWN) d->buttons|=BTN_L2;
+        if (d->r2>TRIGGER_DOWN) d->buttons|=BTN_R2;
+        if (mapped & BTN_L2) d->l2=255;
+        if (mapped & BTN_R2) d->r2=255;
     }
 #endif
-    /* The keyboard works with or without a gamepad: its buttons add to the pad's, and a stick
-     * follows the keys only while one of them is held. */
+    /* The keyboard works for Player 1 with or without a gamepad: its buttons add to the pad's,
+     * and a stick follows the keys only while one of them is held. */
+    if (slot_idx!=0) return;
+    const bool *k=SDL_WasInit(SDL_INIT_VIDEO) ? SDL_GetKeyboardState(NULL) : NULL;
     if (!k) return;
     const SDL_MouseButtonFlags mouse=SDL_GetMouseState(NULL,NULL);
     const bool wheel[2]={wheel_held(0,d->timestamp),wheel_held(1,d->timestamp)};
@@ -1275,7 +1371,7 @@ static void apply_free_camera(PadData *d) {
      * still reaches the game). overlay_chords has already hidden the chord's trigger: it counts too. */
     if (key && !camera_toggle.key_held) spartanport_camera_toggle();
     camera_toggle.key_held=key;
-    const bool r3=(pad_held & BTN_R3)!=0;
+    const bool r3=(slots[0].pad_held & BTN_R3)!=0;
     if (r3 && !camera_toggle.r3_held) { camera_toggle.r3_since=d->timestamp; camera_toggle.r3_alone=true; }
     if (r3 && (r2_under_click || ((d->buttons|overlay_chord_hidden) & (BTN_L1|BTN_R1|BTN_L2|BTN_R2|BTN_L3)))) camera_toggle.r3_alone=false;
     if (!r3 && camera_toggle.r3_held && camera_toggle.r3_alone && d->timestamp-camera_toggle.r3_since<CAMERA_TAP_US)
@@ -1543,13 +1639,19 @@ static int gow3_pad_extras(void) {
     }
     return cached;
 }
-static void sample(PadData *d) {
-    sample_host(d);
+static void sample(int slot_idx, PadData *d) {
+    PadSlot *slot=&slots[slot_idx];
+    sample_host(slot_idx,d);
+    if (slot_idx>0) {
+        if (spartanportgpu_overlay_captures_input()) { slot->click.side=-1; return; }
+        play_click(slot,d);
+        return;
+    }
     if (gow3_pad_extras()) {
         qte_fps_cap(d->timestamp);
         r1_fps_cap(d, __atomic_load_n(&runtime_player_object, __ATOMIC_RELAXED));
     }
-    if (spartanportgpu_overlay_captures_input()) { hold_after_capture=1; click.side=-1; reset_dodge(); reset_weapon_cycle(); reset_switch_attack(); return; }
+    if (spartanportgpu_overlay_captures_input()) { hold_after_capture=1; slot->click.side=-1; reset_dodge(); reset_weapon_cycle(); reset_switch_attack(); return; }
     record_sample(d); /* the click sources as they are: a replay plays them again */
     read_inject();
     replay_sample(d);
@@ -1570,107 +1672,161 @@ static void sample(PadData *d) {
         note_pause_key(d);
         engine_fps_combo(d);
     }
-    play_click(d);
+    play_click(slot,d);
     if (hold_after_capture) {
         if (d->buttons) d->buttons=0;
         else hold_after_capture=0;
     }
 }
 
+unsigned runtime_pad_connected_mask(void) {
+    unsigned mask=1u; /* Player 1 is always available (gamepad or keyboard) */
+    pthread_mutex_lock(&lock);
+    const int sdl_count=sync_gamepads_locked();
+    for (int s=1;s<MAX_PADS;++s) {
+        if (slots[s].gamepad) mask|=(1u<<s);
+    }
+#ifdef _WIN32
+    if (sdl_count==0) {
+        win_xinput_sync_locked();
+        for (int s=1;s<MAX_PADS;++s) {
+            if (slots[s].xinput_slot>=0) mask|=(1u<<s);
+        }
+    }
+#endif
+    pthread_mutex_unlock(&lock);
+    return mask;
+}
+
 static ABI int32_t pad_init(void) { pthread_mutex_lock(&lock); initialized=1; pthread_mutex_unlock(&lock); return 0; }
 static ABI int32_t pad_open(int32_t user, int32_t type, int32_t index, const void *param) {
     (void)param;
     if (!initialized) return ERR_NOT_INITIALIZED;
-    if (user!=1) return ERR_INVALID_ARG;
+    if (user<1 || user>MAX_PADS) return ERR_INVALID_ARG;
     if (type!=0 && type!=2) return ERR_INVALID_ARG; /* standard / special port */
     if (index) return ERR_INVALID_ARG;
+    const int s=user-1;
     pthread_mutex_lock(&lock);
-    int already=opened; opened=1;
+    int already=slots[s].opened;
+    if (!already) {
+        slots[s].opened=1;
+        sync_gamepads_locked();
+    }
     pthread_mutex_unlock(&lock);
     if (already) return ERR_ALREADY_OPENED;
-    puts("Runtime: pad opened for user 1 (SDL gamepad or keyboard)");
-    return PAD_HANDLE;
+    printf("Runtime: pad opened for user %d (handle %d%s)\n",user,user,s==0 ? ", SDL gamepad or keyboard" : ", SDL gamepad");
+    return user;
 }
 static ABI int32_t pad_close(int32_t handle) {
-    if (handle!=PAD_HANDLE || !opened) return ERR_INVALID_HANDLE;
-    opened=0; return 0;
+    pthread_mutex_lock(&lock);
+    const int s=handle_to_slot(handle);
+    if (s>=0) slots[s].opened=0;
+    pthread_mutex_unlock(&lock);
+    return s>=0 ? 0 : ERR_INVALID_HANDLE;
+}
+static ABI int32_t pad_get_handle(int32_t user, int32_t type, int32_t index) {
+    if (!initialized) return ERR_NOT_INITIALIZED;
+    if (user<1 || user>MAX_PADS || (type!=0 && type!=2) || index!=0) return ERR_INVALID_ARG;
+    pthread_mutex_lock(&lock);
+    const int open=slots[user-1].opened;
+    pthread_mutex_unlock(&lock);
+    return open ? user : ERR_DEVICE_NOT_CONNECTED;
 }
 static ABI int32_t pad_read_state(int32_t handle, PadData *data) {
-    if (handle!=PAD_HANDLE || !opened) return ERR_INVALID_HANDLE;
     if (!data) return ERR_INVALID_ARG;
     pthread_mutex_lock(&lock);
-    sample(data); ++reads;
+    const int s=handle_to_slot(handle);
+    if (s>=0) { sample(s,data); ++reads; }
     pthread_mutex_unlock(&lock);
-    return 0;
+    return s>=0 ? 0 : ERR_INVALID_HANDLE;
 }
 /* Buffered read: the port samples once per call, so one entry is returned. */
 static ABI int32_t pad_read(int32_t handle, PadData *data, int32_t count) {
-    if (handle!=PAD_HANDLE || !opened) return ERR_INVALID_HANDLE;
     if (!data || count<1 || count>64) return ERR_INVALID_ARG;
-    pad_read_state(handle,data);
-    return 1;
+    const int32_t rc=pad_read_state(handle,data);
+    return rc==0 ? 1 : rc;
 }
 static ABI int32_t pad_info(int32_t handle, ControllerInfo *info) {
-    if (handle!=PAD_HANDLE || !opened) return ERR_INVALID_HANDLE;
     if (!info) return ERR_INVALID_ARG;
+    pthread_mutex_lock(&lock);
+    const int s=handle_to_slot(handle);
+    if (s<0) { pthread_mutex_unlock(&lock); return ERR_INVALID_HANDLE; }
+    const int sdl_count=sync_gamepads_locked();
+    bool conn=(s==0 || slots[s].gamepad!=NULL);
+#ifdef _WIN32
+    if (!conn && sdl_count==0) {
+        win_xinput_sync_locked();
+        if (slots[s].xinput_slot>=0) conn=true;
+    }
+#endif
+    const uint8_t cc=slots[s].connected_count ? slots[s].connected_count : (s==0 ? 1 : 0);
+    pthread_mutex_unlock(&lock);
     memset(info,0,sizeof(*info));
     info->pixel_density=44.86f; info->resolution_x=1920; info->resolution_y=943;
     info->dead_zone_left=info->dead_zone_right=2;
-    info->connection_type=0; info->connected=1; info->device_class=0;
-    pthread_mutex_lock(&lock);
-    current_gamepad();
-    info->connected_count=connected_count ? connected_count : 1;
-    pthread_mutex_unlock(&lock);
+    info->connection_type=0; info->connected=conn ? 1 : 0; info->device_class=0;
+    info->connected_count=cc;
     return 0;
 }
 static ABI int32_t pad_vibration(int32_t handle, const uint8_t *param) {
-    if (handle!=PAD_HANDLE || !opened) return ERR_INVALID_HANDLE;
     if (!param) return ERR_INVALID_ARG;
     pthread_mutex_lock(&lock);
-    SDL_Gamepad *g=current_gamepad();
+    const int s=handle_to_slot(handle);
+    if (s<0) { pthread_mutex_unlock(&lock); return ERR_INVALID_HANDLE; }
+    SDL_Gamepad *g=current_gamepad_for(s);
     /* The menu's vibration strength scales the game's motors (0: off). */
     const unsigned percent=(unsigned)spartanportgpu_vibration_percent();
     if (g) SDL_RumbleGamepad(g,(uint16_t)(param[0]*257u*percent/100u),(uint16_t)(param[1]*257u*percent/100u),1000);
 #ifdef _WIN32
-    else if (win_xinput_set_state && win_xinput_slot >= 0) {
+    else if (win_xinput_set_state && slots[s].xinput_slot >= 0) {
         WinXInputVibration v={
             .left_motor=(uint16_t)(param[1]*257u*percent/100u),
             .right_motor=(uint16_t)(param[0]*257u*percent/100u),
         };
-        win_xinput_set_state((uint32_t)win_xinput_slot, &v);
+        win_xinput_set_state((uint32_t)slots[s].xinput_slot, &v);
     }
 #endif
     pthread_mutex_unlock(&lock);
     return 0;
 }
-static ABI int32_t pad_ok_handle(int32_t handle) { return handle==PAD_HANDLE && opened ? 0 : ERR_INVALID_HANDLE; }
+static ABI int32_t pad_ok_handle(int32_t handle) {
+    pthread_mutex_lock(&lock);
+    const int s=handle_to_slot(handle);
+    pthread_mutex_unlock(&lock);
+    return s>=0 ? 0 : ERR_INVALID_HANDLE;
+}
 static ABI int32_t pad_ok_handle_flag(int32_t handle, uint8_t flag) { (void)flag; return pad_ok_handle(handle); }
 
 /* The game's light bar colour (OrbisPadLightBarParam: r, g, b, reserved) goes to the pad's LED when
  * it has one (a DualSense); a pad that connects later gets the last colour (apply_light_bar). */
 static ABI int32_t pad_light_bar(int32_t handle, const uint8_t *rgb) {
-    if (handle!=PAD_HANDLE || !opened) return ERR_INVALID_HANDLE;
     if (!rgb) return ERR_INVALID_ARG;
     pthread_mutex_lock(&lock);
-    memcpy(light_bar.rgb,rgb,3);
-    light_bar.set=true; light_bar.applied_to=NULL;
-    apply_light_bar(current_gamepad());
+    const int s=handle_to_slot(handle);
+    if (s<0) { pthread_mutex_unlock(&lock); return ERR_INVALID_HANDLE; }
+    memcpy(slots[s].light_bar.rgb,rgb,3);
+    slots[s].light_bar.set=true; slots[s].light_bar.applied_to=NULL;
+    sync_gamepads_locked();
+    apply_light_bar(&slots[s]);
     pthread_mutex_unlock(&lock);
     return 0;
 }
-/* scePadResetLightBar returns the colour to the pad's own: the blue of player 1 on a PS4. */
+/* scePadResetLightBar returns the colour to the pad's own: PS4 player colour (blue/red/green/pink). */
 static ABI int32_t pad_reset_light_bar(int32_t handle) {
-    if (handle!=PAD_HANDLE || !opened) return ERR_INVALID_HANDLE;
     pthread_mutex_lock(&lock);
-    memcpy(light_bar.rgb,(const uint8_t[3]){0,0,255},3);
-    light_bar.set=true; light_bar.applied_to=NULL;
-    apply_light_bar(current_gamepad());
+    const int s=handle_to_slot(handle);
+    if (s<0) { pthread_mutex_unlock(&lock); return ERR_INVALID_HANDLE; }
+    memcpy(slots[s].light_bar.rgb,default_player_rgb[s],3);
+    slots[s].light_bar.set=true; slots[s].light_bar.applied_to=NULL;
+    sync_gamepads_locked();
+    apply_light_bar(&slots[s]);
     pthread_mutex_unlock(&lock);
     return 0;
 }
 static const RuntimeExport exports[]={
     {"scePadSetLightBar",pad_light_bar}, {"scePadResetLightBar",pad_reset_light_bar},
     {"scePadInit",pad_init}, {"scePadOpen",pad_open}, {"scePadClose",pad_close},
+    {"scePadGetHandle",pad_get_handle},
     {"scePadReadState",pad_read_state}, {"scePadRead",pad_read},
     {"scePadGetControllerInformation",pad_info}, {"scePadSetVibration",pad_vibration},
     {"scePadResetOrientation",pad_ok_handle},
@@ -1678,7 +1834,13 @@ static const RuntimeExport exports[]={
     {"scePadSetMotionSensorState",pad_ok_handle_flag},
 };
 uintptr_t runtime_pad_resolve(const char *name) { return RUNTIME_LOOKUP(exports,name); }
-void runtime_pad_report(void) { printf("Runtime: pad reads=%zu, gamepad=%s\n",reads,gamepad ? SDL_GetGamepadName(gamepad) : "none"); }
+void runtime_pad_report(void) {
+    printf("Runtime: pad reads=%zu, gamepads=[%s, %s, %s, %s]\n",reads,
+           slots[0].gamepad ? SDL_GetGamepadName(slots[0].gamepad) : "none",
+           slots[1].gamepad ? SDL_GetGamepadName(slots[1].gamepad) : "none",
+           slots[2].gamepad ? SDL_GetGamepadName(slots[2].gamepad) : "none",
+           slots[3].gamepad ? SDL_GetGamepadName(slots[3].gamepad) : "none");
+}
 
 /* probe --gamepad: runs before any game state exists, so it uses its own SDL gamepad and leaves
  * the lock and statics above alone. run.py parses this line; keep the format. */

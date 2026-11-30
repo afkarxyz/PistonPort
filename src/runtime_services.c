@@ -47,26 +47,78 @@ static int new_id(void) { pthread_mutex_lock(&lock); int id=next_id++; pthread_m
 static void note(const char *what) { printf("Runtime: %s\n",what); }
 
 /* ---- UserService ---- */
-static int login_event_pending=1;
-static ABI int32_t user_initialize(const void *params) { (void)params; note("UserService initialized (user 1 logged in)"); return 0; }
+enum { MAX_LOCAL_USERS = 4, USER_EVENT_CAP = 16 };
+static unsigned known_users_mask = 0;
+static struct { int32_t type, user; } user_events[USER_EVENT_CAP];
+static unsigned user_event_head, user_event_tail;
+
+static void user_event_push_locked(int32_t type, int32_t uid) {
+    if (user_event_tail - user_event_head < USER_EVENT_CAP) {
+        user_events[user_event_tail % USER_EVENT_CAP].type = type;
+        user_events[user_event_tail % USER_EVENT_CAP].user = uid;
+        ++user_event_tail;
+    }
+}
+
+static void sync_local_users(unsigned mask) {
+    pthread_mutex_lock(&lock);
+    for (int i = 0; i < MAX_LOCAL_USERS; ++i) {
+        const unsigned bit = 1u << i;
+        const int32_t uid = i + 1;
+        if ((mask & bit) && !(known_users_mask & bit)) {
+            known_users_mask |= bit;
+            user_event_push_locked(0 /* LOGIN */, uid);
+            if (uid > 1) printf("Runtime: UserService: user %d logged in\n", uid);
+        } else if (!(mask & bit) && (known_users_mask & bit)) {
+            known_users_mask &= ~bit;
+            user_event_push_locked(1 /* LOGOUT */, uid);
+            printf("Runtime: UserService: user %d logged out\n", uid);
+        }
+    }
+    pthread_mutex_unlock(&lock);
+}
+
+static ABI int32_t user_initialize(const void *params) {
+    (void)params;
+    const unsigned mask = runtime_pad_connected_mask();
+    sync_local_users(mask);
+    int n = 0;
+    for (int i = 0; i < MAX_LOCAL_USERS; ++i) if (mask & (1u << i)) ++n;
+    printf("Runtime: UserService initialized (%d local user%s logged in)\n", n, n == 1 ? "" : "s");
+    return 0;
+}
 static ABI int32_t user_terminate(void) { return 0; }
 static ABI int32_t user_initial(int32_t *id) { if (!id) return USER_INVALID_ARGUMENT; *id=USER_ID; return 0; }
 static ABI int32_t user_list(int32_t *ids) {
     if (!ids) return USER_INVALID_ARGUMENT;
-    ids[0]=USER_ID; ids[1]=ids[2]=ids[3]=-1; return 0;
+    const unsigned mask = runtime_pad_connected_mask();
+    sync_local_users(mask);
+    for (int i = 0; i < MAX_LOCAL_USERS; ++i)
+        ids[i] = (mask & (1u << i)) ? (i + 1) : -1;
+    return 0;
 }
 static ABI int32_t user_name(int32_t id,char *name,uint64_t size) {
-    if (id!=USER_ID || !name) return USER_INVALID_ARGUMENT;
-    if (sizeof USER_NAME>size) return (int32_t)0x8096000a; /* BUFFER_TOO_SHORT */
-    strcpy(name,USER_NAME); return 0;
+    if (id < 1 || id > MAX_LOCAL_USERS || !name) return USER_INVALID_ARGUMENT;
+    char buf[32];
+    if (id == USER_ID) strcpy(buf, USER_NAME);
+    else snprintf(buf, sizeof(buf), "Player %d", id);
+    if (strlen(buf) + 1 > size) return (int32_t)0x8096000a; /* BUFFER_TOO_SHORT */
+    strcpy(name, buf);
+    return 0;
 }
 static ABI int32_t user_event(int32_t *event) {
     if (!event) return USER_INVALID_ARGUMENT;
+    const unsigned mask = runtime_pad_connected_mask();
+    sync_local_users(mask);
     pthread_mutex_lock(&lock);
-    int pending=login_event_pending; login_event_pending=0;
+    if (user_event_head == user_event_tail) {
+        pthread_mutex_unlock(&lock);
+        return USER_NO_EVENT;
+    }
+    const unsigned idx = user_event_head++ % USER_EVENT_CAP;
+    event[0] = user_events[idx].type;
+    event[1] = user_events[idx].user;
     pthread_mutex_unlock(&lock);
-    if (!pending) return USER_NO_EVENT;
-    event[0]=0; event[1]=USER_ID; /* LOGIN */
     return 0;
 }
 
