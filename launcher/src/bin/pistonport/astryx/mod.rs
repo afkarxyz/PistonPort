@@ -49,7 +49,7 @@ pub use rune_kit::{ButtonVariant, ControlSize, IconButtonVariant, Placement, Scr
 // Astryx preset: apps reach them through here rather than Rune Kit. (Markdown needs Rune
 // Kit's `markdown` feature, which the apps leave off.)
 pub use rune_kit::{
-    Accordion, AccordionItem, Cell, ColorPicker, Combobox, ComboboxOption, ComboboxState, Dialog, HoverCard, Hsv,
+    Cell, ColorPicker, Combobox, ComboboxOption, ComboboxState, Dialog, HoverCard, Hsv,
     Keybind, KeybindVariant, List, ListItem, NumberField, NumberFieldState, Popover,
     ProgressCircle, RadioGroup, RadioItem, Select, SelectAppearance, SortDir, Table, TableColumn, TableState, TableStyle,
     Toolbar,

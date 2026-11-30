@@ -224,6 +224,9 @@ pub fn clock(seconds: f32) -> String {
 }
 
 /// A media seek bar: the elapsed time, a slider over the duration, and the total.
+///
+/// The times use tabular digits and the elapsed one keeps the total's width, so the slider
+/// holds still while the position changes.
 pub fn seek_bar<S: 'static>(
     k: &Kit,
     key: &str,
@@ -233,11 +236,14 @@ pub fn seek_bar<S: 'static>(
     width: f32,
     seek: impl Fn(&mut S, f32) + 'static,
 ) -> El {
-    let time = |seconds: f32| text(clock(seconds)).font(k.ty.small).color(k.c.text_muted).a11y_hidden();
+    let digits = k.ty.small.features("'tnum' 1");
+    let time = |seconds: f32| text(clock(seconds)).font(digits).color(k.c.text_muted).a11y_hidden();
+    // An invisible, zero-height copy of the total widens the elapsed time to match it.
+    let elapsed = col().items_end().child(time(position)).child(time(duration).opacity(0.0).h(0.0));
     row()
         .gap(LAYOUT.spacing.inline)
         .center_y()
-        .child(time(position))
+        .child(elapsed)
         .child(
             Slider::new(key, position.clamp(0.0, duration.max(0.0)))
                 .range(0.0..=duration.max(0.001))

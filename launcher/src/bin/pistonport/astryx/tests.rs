@@ -34,7 +34,7 @@ fn view(s: &Demo, _: &mut Cx<Demo>) -> El {
         .child(picker(k, "pick", "Pick", &["A".into(), "B".into(), "C".into()], s.picked, |s: &mut Demo, i| s.picked = i))
 }
 
-fn tap(rt: &mut Runtime<Demo>, key: &str) {
+fn tap<S: 'static>(rt: &mut Runtime<S>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
@@ -107,4 +107,38 @@ fn selection_follows_click_ctrl_and_shift() {
 fn colormap_runs_from_viridis_purple_to_yellow() {
     assert_eq!(colormap(0.0).hex(), "#440154ff");
     assert_eq!(colormap(1.0).hex(), "#fde725ff");
+}
+
+#[derive(Default)]
+struct Player {
+    position: f32,
+    open: bool,
+}
+
+fn player(s: &Player, _: &mut Cx<Player>) -> El {
+    let k = kit(ThemePreset::Neutral, true);
+    col()
+        .gap(16.0)
+        .child(seek_bar(k, "seek", "Position", s.position, 3700.0, 200.0, |s: &mut Player, v| s.position = v))
+        .child(
+            Accordion::new()
+                .item(AccordionItem::new("One").expanded(s.open).on_toggle(|s: &mut Player| s.open = !s.open))
+                .build(k)
+                .key("accordion"),
+        )
+}
+
+#[test]
+fn seek_bar_holds_still_and_accordion_toggles() {
+    let mut rt = Runtime::new(Player::default(), player, (640.0, 400.0), Env { system_dark: true, scale: 1.0 });
+    let mut centers = Vec::new();
+    for position in [1.0, 71.0, 1111.0, 3699.0f32] {
+        rt.update(|s, _| s.position = position);
+        rt.frame(1.0 / 60.0);
+        centers.push(rt.find("seek").expect("seek slider").0);
+    }
+    assert!(centers.windows(2).all(|pair| (pair[0] - pair[1]).abs() < 0.01), "slider moved: {centers:?}");
+    rt.frame(0.0);
+    tap(&mut rt, "accordion/item0/trigger");
+    assert!(rt.state.open);
 }

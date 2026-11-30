@@ -134,7 +134,7 @@ fn frame(k: &Kit, base: El, selected: bool) -> El {
 
 /// A long list that builds only the rows on screen, inside its own scroll. `id` names item `i`
 /// (unique, stable while it exists); `row` draws item `i`'s content, told whether it is
-/// selected. Rows are `row_height` tall; each is keyed by its id.
+/// selected. Rows are `row_height` tall, a small gap apart; each is keyed by its id.
 #[allow(clippy::too_many_arguments)]
 pub fn virtual_list<S: 'static>(
     k: &'static Kit,
@@ -152,6 +152,8 @@ pub fn virtual_list<S: 'static>(
     let selection_mut: SelectionMutFn<S> = Rc::new(selection_mut);
     let counter: Rc<dyn Fn(&S) -> usize> = Rc::new(move |_: &S| count);
     let (key_ids, build_ids) = (ids.clone(), ids);
+    // Rows sit a hair apart so neighbouring selected rows read as separate items.
+    let gap = LAYOUT.spacing.small;
     col()
         .key(format!("{key}-scroll"))
         .grow(1.0)
@@ -168,15 +170,17 @@ pub fn virtual_list<S: 'static>(
                 .growth(GrowthSpec::default())
                 .virtual_rows(
                     count,
-                    row_height,
+                    row_height + gap,
                     move |s: &S, i| key_ids(s, i),
                     move |s: &S, i| {
                         let id = build_ids(s, i).into_owned();
                         let selected = selection(s).contains(&id);
                         let press = press_item(id, counter.clone(), build_ids.clone(), selection_mut.clone());
-                        frame(k, row().w_full().h(row_height).px(LAYOUT.spacing.inline).center_y(), selected)
-                            .on_press_tx(press)
-                            .child(row_content(s, i, selected))
+                        col().w_full().h(row_height + gap).pb(gap).child(
+                            frame(k, row().w_full().h(row_height).px(LAYOUT.spacing.inline).center_y(), selected)
+                                .on_press_tx(press)
+                                .child(row_content(s, i, selected)),
+                        )
                     },
                 ),
         )

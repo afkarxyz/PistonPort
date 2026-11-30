@@ -1,6 +1,7 @@
 //! Shared Astryx surfaces, controls and composition patterns.
 use super::icons;
 use super::Kit;
+use super::theme::FOCUS_RING_WIDTH;
 use super::layout::{CARD_PADDING, LAYOUT, PAGE_CONTENT_MAX_WIDTH, PAGE_INSET};
 use super::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, SegmentedControl};
 use rune::{
@@ -450,4 +451,124 @@ pub fn inline_link(k: &Kit, key: String, label: String) -> El {
             LAYOUT.focus.offset,
             k.c.border_focus,
         )
+}
+
+/// One section of an [`Accordion`]: a title that toggles its content.
+pub struct AccordionItem {
+    title: String,
+    expanded: bool,
+    disabled: bool,
+    content: Vec<El>,
+    toggle: Option<Box<dyn FnOnce(El) -> El>>,
+}
+
+impl AccordionItem {
+    pub fn new(title: impl Into<String>) -> Self {
+        Self { title: title.into(), expanded: false, disabled: false, content: Vec::new(), toggle: None }
+    }
+    pub fn expanded(mut self, expanded: bool) -> Self {
+        self.expanded = expanded;
+        self
+    }
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+    pub fn child(mut self, child: El) -> Self {
+        self.content.push(child);
+        self
+    }
+    pub fn on_toggle<S: 'static>(mut self, f: impl Fn(&mut S) + 'static) -> Self {
+        self.toggle = Some(Box::new(move |trigger: El| trigger.on_press(f)));
+        self
+    }
+    pub fn on_toggle_tx<S: 'static>(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
+        self.toggle = Some(Box::new(move |trigger: El| trigger.on_press_tx(f)));
+        self
+    }
+}
+
+/// Stacked sections in one bordered frame, divided by rules, each opening below its title.
+#[derive(Default)]
+pub struct Accordion {
+    items: Vec<AccordionItem>,
+    width: Option<f32>,
+}
+
+impl Accordion {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn item(mut self, item: AccordionItem) -> Self {
+        self.items.push(item);
+        self
+    }
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = Some(width);
+        self
+    }
+    pub fn build(self, k: &Kit) -> El {
+        let radius = k.radius.md;
+        let count = self.items.len();
+        let mut frame = col()
+            .role("group")
+            .radius(radius)
+            .border(LAYOUT.border.normal, k.c.border_base)
+            .items_stretch();
+        frame = match self.width {
+            Some(width) => frame.w(width),
+            None => frame.w_full(),
+        };
+        for (i, item) in self.items.into_iter().enumerate() {
+            let (first, last) = (i == 0, i + 1 == count);
+            // The trigger's hover fill follows the frame's rounded corners at its ends.
+            let top = if first { radius } else { 0.0 };
+            let bottom = if last && !item.expanded { radius } else { 0.0 };
+            let enabled = !item.disabled && item.toggle.is_some();
+            let ink = if item.disabled { k.c.text_muted } else { k.c.text_strong };
+            let mut trigger = row()
+                .key("trigger")
+                .role("button")
+                .label(item.title.clone())
+                .expanded(item.expanded)
+                .focusable(enabled)
+                .disabled(!enabled)
+                .w_full()
+                .min_h(LAYOUT.sidebar.row_height + LAYOUT.spacing.small)
+                .px(LAYOUT.spacing.group)
+                .gap(LAYOUT.spacing.inline)
+                .center_y()
+                .corners([top, top, bottom, bottom])
+                .focus_ring(FOCUS_RING_WIDTH, -FOCUS_RING_WIDTH, k.c.border_focus)
+                .child(text(item.title).font(k.ty.ui_medium).color(ink).grow(1.0).min_w(0.0).a11y_hidden())
+                .child(
+                    icon(if item.expanded { &icons::CHEVRON_UP } else { &icons::CHEVRON_DOWN }, LAYOUT.icons.inline)
+                        .color(k.c.text_muted)
+                        .a11y_hidden(),
+                );
+            if enabled {
+                trigger = trigger.cursor(rune::Cursor::Pointer).hover(k.c.hover).press(k.c.pressed);
+                if let Some(toggle) = item.toggle {
+                    trigger = toggle(trigger);
+                }
+            }
+            let mut section = col().key(format!("item{i}")).items_stretch().child(trigger);
+            if !first {
+                section = section.border_sides([LAYOUT.border.normal, 0.0, 0.0, 0.0], k.c.border_base);
+            }
+            if item.expanded {
+                section = section.child(
+                    col()
+                        .key("content")
+                        .role("region")
+                        .px(LAYOUT.spacing.group)
+                        .pb(LAYOUT.spacing.group)
+                        .gap(LAYOUT.spacing.inline)
+                        .children(item.content),
+                );
+            }
+            frame = frame.child(section);
+        }
+        frame
+    }
 }
