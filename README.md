@@ -21,4 +21,4 @@ You need a Vulkan-capable graphics driver and a playable PKG or extracted game f
 
 ## Credits
 
-PistonPort uses SpartanPort’s loader, shadPS4’s Vulkan renderer, and Rune for the launcher.
+PistonPort uses SpartanPort’s loader, shadPS4’s Vulkan renderer, and Rune and Astryx for the launcher.
