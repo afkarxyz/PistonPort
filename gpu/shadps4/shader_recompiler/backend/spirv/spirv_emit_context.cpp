@@ -1012,10 +1012,16 @@ void EmitContext::DefineImagesAndSamplers() {
     for (const auto& image_desc : info.images) {
         const auto sharp = image_desc.GetSharp(info);
         const auto nfmt = sharp.GetNumberFmt();
-        const bool is_integer = AmdGpu::IsInteger(nfmt);
         const bool is_storage = image_desc.is_written;
+        // Cars 3 MotionBlurPrepare reads object IDs from the stencil aspect as R8 UNORM.
+        // Vulkan stencil views require unsigned integer fetches.
+        const bool normalize_stencil = hw_stage == HwStage::Fragment &&
+            info.pgm_hash == 0x3e424661 && images.size() == 2 && !is_storage &&
+            sharp.GetDataFmt() == AmdGpu::DataFormat::Format8 &&
+            nfmt == AmdGpu::NumberFormat::Unorm;
+        const bool is_integer = normalize_stencil || AmdGpu::IsInteger(nfmt);
         const MipStorageFallbackMode mip_fallback_mode = image_desc.mip_fallback_mode;
-        const VectorIds& data_types = GetAttributeType(*this, nfmt);
+        const VectorIds& data_types = normalize_stencil ? U32 : GetAttributeType(*this, nfmt);
         const Id sampled_type = data_types[1];
         const Id image_type{ImageType(*this, image_desc, sampled_type)};
 
@@ -1039,6 +1045,7 @@ void EmitContext::DefineImagesAndSamplers() {
             .view_type = sharp.GetViewType(image_desc.is_array),
             .is_integer = is_integer,
             .is_storage = is_storage,
+            .normalize_stencil = normalize_stencil,
             .mip_fallback_mode = mip_fallback_mode,
         });
         interfaces.push_back(id);

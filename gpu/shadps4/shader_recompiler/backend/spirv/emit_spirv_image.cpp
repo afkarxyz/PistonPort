@@ -268,6 +268,10 @@ Id EmitImageRead(EmitContext& ctx, IR::Inst* inst, u32 handle, Id coords, Id lod
         const Id image = ctx.OpLoad(texture.image_type, image_ptr);
         texel = ctx.OpImageRead(color_type, image, coords, operands.mask, operands.operands);
     }
+    if (texture.normalize_stencil) {
+        const Id normalized = ctx.OpConvertUToF(ctx.F32[4], texel);
+        return ctx.OpVectorTimesScalar(ctx.F32[4], normalized, ctx.ConstF32(1.0f / 255.0f));
+    }
     return texture.is_integer ? ctx.OpBitcast(ctx.F32[4], texel) : texel;
 }
 
