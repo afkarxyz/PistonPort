@@ -978,7 +978,7 @@ def main():
     args = argparse.ArgumentParser()
     args.add_argument("--game", type=Path)
     args.add_argument("--profile", type=Path)
-    args.add_argument("--current-version", default="1.1.7")
+    args.add_argument("--current-version", default="1.1.9")
     args.add_argument("--install-dir", type=Path)
     args.add_argument("--wait-pid", type=int)
     action = args.add_mutually_exclusive_group()
