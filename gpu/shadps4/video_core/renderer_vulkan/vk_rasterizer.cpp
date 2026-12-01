@@ -4234,12 +4234,19 @@ void Rasterizer::RegisterMemory(VAddr addr, u64 size) {
 }
 
 void Rasterizer::UnmapMemory(VAddr addr, u64 size) {
-    DrainDrawPipe();
-    buffer_cache.InvalidateMemory(addr, size);
-    texture_cache.UnmapMemory(addr, size);
-    {
+    const auto retire = [this, addr, size] {
+        DrainDrawPipe();
+        buffer_cache.InvalidateMemory(addr, size, true);
+        texture_cache.UnmapMemory(addr, size);
         std::scoped_lock lock{mapped_ranges_mutex};
         mapped_ranges -= boost::icl::interval_set<VAddr>::interval_type::right_open(addr, addr + size);
+    };
+    // Guest memory can be remapped immediately after this returns. Retire the queued draws and
+    // their cache entries on the GPU thread before an old readback can reach the new mapping.
+    if (IsGpuSideThread()) {
+        retire();
+    } else {
+        liverpool->SendCommand<true>(retire);
     }
 }
 
