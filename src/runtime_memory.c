@@ -606,6 +606,22 @@ static int32_t place(void **inout, uint64_t size, int prot, int flags, uint64_t 
     if (vma_insert(vma_index(address),(Vma){address,address+size,kind,prot,type,phys})) return NO_MEMORY;
     if (kind==KIND_FLEXIBLE) flexible_bytes+=size;
     if (kind!=KIND_RESERVED) queue_hook(HOOK_MAP,address,size);
+    if (kind==KIND_DIRECT) {
+        /* If other direct-memory mappings alias overlapping physical pages, invalidate their GPU
+         * cache entries so writes through this alias cannot leave stale textures or buffers behind
+         * on the aliased virtual addresses. */
+        const uint64_t phys_end = phys + size;
+        for (size_t i = 0; i < vma_count; ++i) {
+            const Vma v = vmas[i];
+            if (v.kind != KIND_DIRECT || v.start == address) continue;
+            const uint64_t v_len = v.end - v.start;
+            if (v.phys < phys_end && phys < v.phys + v_len) {
+                const uint64_t a = v.phys > phys ? v.phys : phys;
+                const uint64_t b = v.phys + v_len < phys_end ? v.phys + v_len : phys_end;
+                queue_hook(HOOK_INVALIDATE, v.start + (a - v.phys), b - a);
+            }
+        }
+    }
     *inout=mapped;
     return 0;
 }

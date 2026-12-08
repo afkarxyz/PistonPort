@@ -122,6 +122,7 @@ private:
 
     std::mutex swap_mutex;
     std::condition_variable_any swap_cv;
+    std::condition_variable swap_space_cv;
     std::deque<std::function<void()>> swap_queue;
     bool swap_busy = false;
     bool separate_swap = true;

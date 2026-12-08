@@ -4223,9 +4223,19 @@ bool Rasterizer::IsMapped(VAddr addr, u64 size) {
 }
 
 void Rasterizer::MapMemory(VAddr addr, u64 size) {
-    {
+    const auto apply = [this, addr, size] {
+        // Retire any draws or cache entries that may have touched the old physical pages in the
+        // window between UnmapMemory (retire_fixed) and host_map completing.
+        DrainDrawPipe();
+        buffer_cache.InvalidateMemory(addr, size, true);
+        texture_cache.UnmapMemory(addr, size);
         std::scoped_lock lock{mapped_ranges_mutex};
         mapped_ranges += boost::icl::interval_set<VAddr>::interval_type::right_open(addr, addr + size);
+    };
+    if (!liverpool || IsGpuSideThread()) {
+        apply();
+    } else {
+        liverpool->SendCommand<true>(apply);
     }
 }
 

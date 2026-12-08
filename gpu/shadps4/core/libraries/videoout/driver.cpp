@@ -91,9 +91,20 @@ void VideoOutDriver::RunPresenter(std::function<void()> work, bool if_idle) {
         return;
     }
     {
-        std::scoped_lock lock{swap_mutex};
+        std::unique_lock lock{swap_mutex};
         if (if_idle && (swap_busy || !swap_queue.empty())) {
             return; // a redraw of the last frame is pointless while frames are queued
+        }
+        // Keep at most one pending present queued behind the active SwapThread call so a slightly
+        // slower VSync/FIFO display (e.g. 59.94 Hz) cannot build a multi-frame backlog and stall
+        // GetRenderFrame() in bursts.
+        if (!if_idle) {
+            swap_space_cv.wait(lock, [this] {
+                return swap_queue.empty() || swap_thread.get_stop_token().stop_requested();
+            });
+            if (swap_thread.get_stop_token().stop_requested()) {
+                return;
+            }
         }
         swap_queue.push_back(std::move(work));
     }
@@ -114,6 +125,7 @@ void VideoOutDriver::SwapThread(std::stop_token token) {
             swap_queue.pop_front();
             swap_busy = true;
         }
+        swap_space_cv.notify_one();
         work();
     }
 }
@@ -719,7 +731,7 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
         timer.Start();
         const auto tick_now = std::chrono::steady_clock::now();
         next_tick = SpartanFramePacing::NextFlipDeadline(next_tick, tick_now, vblank_period);
-        const auto tick_deadline = next_tick;
+        auto tick_deadline = next_tick;
 
         if (DebugState.IsGuestThreadsPaused()) {
             DrawLastFrame();
@@ -729,7 +741,12 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
 
         // Check if it's time to take a request.
         auto& vblank_status = main_port.vblank_status;
-        const auto now = std::chrono::steady_clock::now();
+        auto now = std::chrono::steady_clock::now();
+        if (frame_limit && frame_period == vblank_period && now < next_flip &&
+            (next_flip - now) <= std::chrono::microseconds(250)) {
+            SpartanFramePacing::SleepUntil(next_flip);
+            now = std::chrono::steady_clock::now();
+        }
         const bool flip_slot = !frame_limit || now >= next_flip;
         if (flip_slot && vblank_status.count % (main_port.flip_rate + 1) == 0) {
             const auto request = receive_request();
@@ -813,6 +830,7 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
                     next_flip, std::chrono::steady_clock::now(), frame_period);
                 if (frame_period == vblank_period && next_flip > next_tick) {
                     next_tick = next_flip;
+                    tick_deadline = next_tick;
                 }
                 Flip(request);
                 FRAME_END;
