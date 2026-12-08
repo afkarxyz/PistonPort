@@ -2289,7 +2289,7 @@ dependencies = [
 
 [[package]]
 name = "pistonport"
-version = "1.1.9"
+version = "1.1.10"
 dependencies = [
  "fs2",
  "image",
