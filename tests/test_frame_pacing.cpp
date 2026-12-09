@@ -100,5 +100,17 @@ int main() {
         std::printf("60 FPS SleepUntil worst overshoot: %lld us\n", worst_overshoot_us);
         assert(worst_overshoot_us < 1500);
     }
-    std::puts("frame pacing: timer jitter without cumulative FPS loss, queued frames, stalls, real/FG caps, resume and timer waits passed");
+    // Verify PhaseAdjust smoothly pulls an out-of-phase 60 FPS deadline onto the VBlank grid.
+    {
+        const auto period = std::chrono::nanoseconds(16'670'400); // e.g. 3x 179.96 Hz refresh
+        const auto anchor = origin + 10ms;
+        auto deadline = anchor + 3ms; // 3 ms off-phase
+        for (int i = 0; i < 10; ++i) {
+            deadline = SpartanFramePacing::PhaseAdjust(deadline, anchor, period, 500us);
+            deadline += period;
+        }
+        const auto rem = std::chrono::duration_cast<std::chrono::nanoseconds>(deadline - anchor).count() % period.count();
+        assert(rem == 0);
+    }
+    std::puts("frame pacing: timer jitter without cumulative FPS loss, queued frames, stalls, real/FG caps, resume, VBlank phase lock and timer waits passed");
 }

@@ -113,6 +113,7 @@ void VideoOutDriver::RunPresenter(std::function<void()> work, bool if_idle) {
 
 void VideoOutDriver::SwapThread(std::stop_token token) {
     Common::SetCurrentThreadName("spartanport:Present");
+    Common::SetCurrentThreadRealtime(std::chrono::milliseconds(16));
     while (true) {
         std::function<void()> work;
         {
@@ -667,8 +668,9 @@ void VideoOutDriver::SubmitFlipInternal(VideoOutPort* port, s32 index, s64 flip_
 }
 
 void VideoOutDriver::PresentThread(std::stop_token token) {
-    const std::chrono::nanoseconds vblank_period(1000000000 /
-                                                 EmulatorSettings.GetVblankFrequency());
+    const std::chrono::nanoseconds base_vblank_period(1000000000 /
+                                                      EmulatorSettings.GetVblankFrequency());
+    auto vblank_period = base_vblank_period;
 
     Common::SetCurrentThreadName("shadPS4:PresentThread");
     Common::SetCurrentThreadRealtime(vblank_period);
@@ -696,8 +698,20 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
     const auto initial_now = std::chrono::steady_clock::now();
     auto next_flip = initial_now;
     auto next_tick = initial_now;
-    std::printf("VideoOut: vblank %u Hz, frame limit %u FPS\n",
-                EmulatorSettings.GetVblankFrequency(), frame_limit);
+    SpartanFramePacing::DisplayVblankLock display_lock;
+    display_lock.Refresh(frame_limit, initial_now);
+    if (display_lock.active) {
+        frame_period = display_lock.period;
+        if (frame_limit == u32(vblank_hz)) {
+            vblank_period = display_lock.period;
+        }
+        std::printf("VideoOut: vblank %u Hz, frame limit %u FPS (display VBlank locked: %.3f ms)\n",
+                    EmulatorSettings.GetVblankFrequency(), frame_limit,
+                    double(display_lock.period.count()) / 1e6);
+    } else {
+        std::printf("VideoOut: vblank %u Hz, frame limit %u FPS\n",
+                    EmulatorSettings.GetVblankFrequency(), frame_limit);
+    }
 
     const auto receive_request = [this] -> Request {
         std::scoped_lock lk{mutex};
@@ -730,7 +744,19 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
         }
         timer.Start();
         const auto tick_now = std::chrono::steady_clock::now();
+        display_lock.Refresh(frame_limit, tick_now);
+        if (display_lock.active) {
+            frame_period = display_lock.period;
+            vblank_period = (frame_limit == u32(vblank_hz)) ? display_lock.period : base_vblank_period;
+        } else {
+            frame_period = frame_limit ? std::chrono::nanoseconds(1000000000 / frame_limit)
+                                       : std::chrono::nanoseconds(0);
+            vblank_period = base_vblank_period;
+        }
         next_tick = SpartanFramePacing::NextFlipDeadline(next_tick, tick_now, vblank_period);
+        if (display_lock.active && frame_period == vblank_period) {
+            next_tick = SpartanFramePacing::PhaseAdjust(next_tick, display_lock.phase_anchor, vblank_period);
+        }
         auto tick_deadline = next_tick;
 
         if (DebugState.IsGuestThreadsPaused()) {
@@ -755,6 +781,10 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
                 // interval.
                 next_flip = SpartanFramePacing::NextFlipDeadline(
                     next_flip, std::chrono::steady_clock::now(), frame_period);
+                if (display_lock.active) {
+                    next_flip = SpartanFramePacing::PhaseAdjust(
+                        next_flip, display_lock.phase_anchor, frame_period);
+                }
             }
             if (!request) {
                 if (timer.GetTotalWait().count() < 0) { // Dont draw too fast
@@ -828,6 +858,10 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
                 // interval.
                 next_flip = SpartanFramePacing::NextFlipDeadline(
                     next_flip, std::chrono::steady_clock::now(), frame_period);
+                if (display_lock.active) {
+                    next_flip = SpartanFramePacing::PhaseAdjust(
+                        next_flip, display_lock.phase_anchor, frame_period);
+                }
                 if (frame_period == vblank_period && next_flip > next_tick) {
                     next_tick = next_flip;
                     tick_deadline = next_tick;
