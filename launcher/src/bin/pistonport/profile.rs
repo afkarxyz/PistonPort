@@ -515,6 +515,36 @@ pub const RATES: &[Choice] = &[
     Choice("0", "Unlimited"),
 ];
 
+pub const LANGUAGES: &[Choice] = &[
+    Choice("1", "English (US)"),
+    Choice("18", "English (UK)"),
+    Choice("2", "French"),
+    Choice("22", "French (Canada)"),
+    Choice("4", "German"),
+    Choice("5", "Italian"),
+    Choice("3", "Spanish (Spain)"),
+    Choice("20", "Spanish (Latin America)"),
+    Choice("6", "Dutch"),
+    Choice("7", "Portuguese (Portugal)"),
+    Choice("17", "Portuguese (Brazil)"),
+    Choice("8", "Russian"),
+    Choice("16", "Polish"),
+    Choice("23", "Czech"),
+    Choice("24", "Hungarian"),
+    Choice("14", "Danish"),
+    Choice("12", "Finnish"),
+    Choice("15", "Norwegian"),
+    Choice("13", "Swedish"),
+    Choice("19", "Turkish"),
+    Choice("25", "Greek"),
+    Choice("26", "Romanian"),
+    Choice("21", "Arabic"),
+    Choice("0", "Japanese"),
+    Choice("9", "Korean"),
+    Choice("10", "Chinese (Traditional)"),
+    Choice("11", "Chinese (Simplified)"),
+];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Preset {
     Handheld,
@@ -557,6 +587,7 @@ pub struct Settings {
     pub fps: bool,
     pub keyboard_hints: bool,
     pub volume: u16,
+    pub language: Choice,
 }
 
 fn ini_field(line: &str) -> Option<(&str, &str)> {
@@ -600,6 +631,7 @@ impl Default for Settings {
             fps: true,
             keyboard_hints: false,
             volume: 100,
+            language: LANGUAGES[0],
         }
     }
 }
@@ -717,6 +749,9 @@ impl Settings {
                 "master_volume" => {
                     settings.volume = value.parse::<i32>().unwrap_or(100).clamp(0, 200) as u16
                 }
+                "language" => {
+                    settings.language = find_choice(LANGUAGES, value, LANGUAGES[0])
+                }
                 _ => {}
             }
         }
@@ -752,6 +787,7 @@ impl Settings {
                 u8::from(self.keyboard_hints).to_string(),
             ),
             ("master_volume", self.volume.to_string()),
+            ("language", self.language.0.to_owned()),
         ];
         preserve = preserve
             .lines()

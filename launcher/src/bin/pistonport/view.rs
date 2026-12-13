@@ -10,7 +10,8 @@ use crate::kit::{self as ui, Placement};
 
 use crate::icons;
 use crate::profile::{
-    ANISOTROPIES, COMPAT_MODES, FOV_SCALES, MODES, Preset, RATES, SHADOW_SIZES, SIZES, Slot,
+    ANISOTROPIES, COMPAT_MODES, FOV_SCALES, LANGUAGES, MODES, Preset, RATES, SHADOW_SIZES, SIZES,
+    Slot,
 };
 use crate::trophy_data::{Tier, tier_color};
 use crate::{App, DEFAULT_PAD, KEY_CHOICES, Message, Page, Picker, SettingsTab, ToastNotice};
@@ -902,6 +903,14 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
                 overlays,
                 Message::Volume,
             );
+            let language = field(
+                "game-language",
+                "Game Language",
+                cfg.language.1,
+                LANGUAGES.iter().map(|c| (*c, c.1.into())).collect(),
+                overlays,
+                Message::Language,
+            );
             let left = col()
                 .grow(1.0)
                 .min_w(0.0)
@@ -950,9 +959,10 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
                 .grow(1.0)
                 .min_w(0.0)
                 .gap(6.0)
-                .child(section_header(kit, "Controller & Audio"))
+                .child(section_header(kit, "Controller, Audio & Language"))
                 .child(setting_row(kit, "Controller Vibration", vibration))
-                .child(setting_row(kit, "Master Volume", volume));
+                .child(setting_row(kit, "Master Volume", volume))
+                .child(setting_row(kit, "Game Language", language));
             row()
                 .key("settings-gameplay-content")
                 .w_full()

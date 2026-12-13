@@ -232,8 +232,15 @@ def patch_graphics(
         h0_16 = struct.pack("<H", 1080)
         w1_16 = struct.pack("<H", width)
         h1_16 = struct.pack("<H", height)
+        sw0_16 = struct.pack("<H", 1600)
+        sh0_16 = struct.pack("<H", 900)
+        hw0_16 = struct.pack("<H", 960)
+        hh0_16 = struct.pack("<H", 540)
+        hw1_16 = struct.pack("<H", width // 2)
+        hh1_16 = struct.pack("<H", height // 2)
         # Update all internal render-target, VideoOut, initial viewport, scissor,
-        # and viewport-builder sites while leaving the 1920x1080 UI layout intact.
+        # viewport-builder (1P/2P and 3P/4P splitscreen), and 3P/4P composite sites
+        # while leaving the 1920x1080 UI layout intact.
         for offset, expected, replacement in (
             (0x4467EB, wh0, wh1),
             (0x5649C, wh0, wh1),
@@ -248,7 +255,12 @@ def patch_graphics(
             (0x8BD17, w0_16, w1_16),
             (0x8BD1D, h0_16, h1_16),
             (0x8BD3D, w0_16, w1_16),
+            (0x8BD41, sw0_16, w1_16),
+            (0x8BD45, sh0_16, h1_16),
             (0x8BD58, h0_16, h1_16),
+            (0x7BEE8D, hw0_16 + hh0_16, hw1_16 + hh1_16),
+            (0x7BEEAA, hw0_16, hw1_16),
+            (0x7BEEB9, hh0_16, hh1_16),
         ):
             _replace_bytes(image, offset, expected, replacement, f"resolution ({res_key})")
 

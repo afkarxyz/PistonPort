@@ -83,7 +83,7 @@ int sceKernelIsNeoMode(void) {
 // Local installation. The SpartanPort service validates handles and chunk IDs
 // against the extracted PlayGo manifest. No downloads are outstanding.
 int (*cars3_chunk_locus)(int, const uint16_t *, uint32_t, int8_t *);
-static uint64_t language_mask = UINT64_C(1) << 62; // en-US
+static uint64_t language_mask = ~UINT64_C(0); // all installed languages available
 static int installed(int handle, const uint16_t *ids, uint32_t count) {
   if (!ids)
     return (int)0x80b2000a;

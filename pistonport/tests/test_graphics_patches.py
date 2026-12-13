@@ -40,7 +40,12 @@ def build_synthetic_probe_image():
         (0x8BD17, w0_16),
         (0x8BD1D, h0_16),
         (0x8BD3D, w0_16),
+        (0x8BD41, struct.pack("<H", 1600)),
+        (0x8BD45, struct.pack("<H", 900)),
         (0x8BD58, h0_16),
+        (0x7BEE8D, struct.pack("<HH", 960, 540)),
+        (0x7BEEAA, struct.pack("<H", 960)),
+        (0x7BEEB9, struct.pack("<H", 540)),
         (0x564E2, ar0_f),
         (0xDE0958, iar0_f + ar0_f),
         (0xDE0968, iar0_f + ar0_f),
@@ -107,6 +112,12 @@ class GraphicsPatchTest(unittest.TestCase):
                     for off_w16, off_h16 in ((0x8BD17, 0x8BD1D), (0x8BD3D, 0x8BD58)):
                         self.assertEqual(struct.unpack_from("<H", patched, off_w16)[0], w)
                         self.assertEqual(struct.unpack_from("<H", patched, off_h16)[0], h)
+                    if (w, h) != (1920, 1080):
+                        self.assertEqual(struct.unpack_from("<H", patched, 0x8BD41)[0], w)
+                        self.assertEqual(struct.unpack_from("<H", patched, 0x8BD45)[0], h)
+                        self.assertEqual(struct.unpack_from("<HH", patched, 0x7BEE8D), (w // 2, h // 2))
+                        self.assertEqual(struct.unpack_from("<H", patched, 0x7BEEAA)[0], w // 2)
+                        self.assertEqual(struct.unpack_from("<H", patched, 0x7BEEB9)[0], h // 2)
 
                     aspect = w / h
                     self.assertAlmostEqual(

@@ -50,7 +50,7 @@ except ModuleNotFoundError:
     from pkg_reader import Package, trophy_metadata
     from save_slots import TITLE, active_root, sfo_fields
 
-PATCH_VARIANT_VERSION = "v4"
+PATCH_VARIANT_VERSION = "v5"
 GITHUB_RELEASES_API = "https://api.github.com/repos/afkarxyz/PistonPort/releases/latest"
 GITHUB_RELEASES_PAGE = "https://github.com/afkarxyz/PistonPort/releases"
 VALID_FPS_LIMITS = {"0", "30", "60", "100", "120", "144", "180", "240"}
@@ -65,6 +65,7 @@ LAUNCHER_PRESERVED_KEYS = (
     "skip_intro",
     "high_lod",
     "bloom",
+    "language",
 )
 CRASH_PREFIXES = ("STOP:", "ERROR:", "Fault:", "Runtime: cannot")
 CRASH_MARKERS = (
@@ -322,6 +323,7 @@ def resolve_runtime_env(values, base_env=None, *, ram_gib=None, adapters=None):
     glyph_style = values.get("glyph_style", "auto").lower()
     if glyph_style not in VALID_GLYPH_STYLES:
         glyph_style = "auto"
+    language = _clamp_int(values.get("language", "1"), 1, 0, 29)
     gpu_id = values.get("gpu_id", "auto").strip().lower()
     if not gpu_id.isdigit():
         gpu_id = "auto"
@@ -361,6 +363,7 @@ def resolve_runtime_env(values, base_env=None, *, ram_gib=None, adapters=None):
     env.setdefault("SPARTAN_ASYNC_SHADERS", "1" if async_shaders else "0")
     env.setdefault("SPARTAN_VIBRATION", str(vibration))
     env.setdefault("SPARTAN_GLYPH_STYLE", glyph_style)
+    env.setdefault("SPARTAN_LANGUAGE", str(language))
     env.setdefault("SPARTAN_DUALSENSE", "none")
     if gpu_id.isdigit():
         env.setdefault("SPARTAN_GPU_ID", gpu_id)

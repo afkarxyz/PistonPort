@@ -98,6 +98,7 @@ enum Message {
     Fps(bool),
     KeyboardHints(bool),
     Volume(u16),
+    Language(Choice),
     Map(usize, Pad),
     MapKey(usize, String),
     MapSteerKey(bool, String),
@@ -894,6 +895,10 @@ impl App {
             }
             Message::Volume(value) if !self.busy => {
                 self.settings.volume = value;
+                self.dirty();
+            }
+            Message::Language(value) if !self.busy => {
+                self.settings.language = value;
                 self.dirty();
             }
             Message::Map(index, pad) if !self.busy => {
