@@ -44,11 +44,11 @@ except ModuleNotFoundError:
     )
 try:
     from pkg_reader import Package, trophy_metadata
-    from save_slots import TITLE, active_root, sfo_fields
+    from save_slots import SUPPORTED_TITLES, TITLE, active_root, sfo_fields, sync_title_save
 except ModuleNotFoundError:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from pkg_reader import Package, trophy_metadata
-    from save_slots import TITLE, active_root, sfo_fields
+    from save_slots import SUPPORTED_TITLES, TITLE, active_root, sfo_fields, sync_title_save
 
 PATCH_VARIANT_VERSION = "v5"
 GITHUB_RELEASES_API = "https://api.github.com/repos/afkarxyz/PistonPort/releases/latest"
@@ -795,9 +795,9 @@ def inspect_source(game, include_info=False):
         raise ValueError("The game metadata is missing a valid PS4 Title ID.")
     versions = (fields.get(key, b"").rstrip(b"\0") for key in (b"APP_VER", b"VERSION"))
     version = next((value for value in versions if re.fullmatch(rb"[0-9]{2}\.[0-9]{2}", value)), b"")
-    if actual != expected or title_id != TITLE.encode("ascii"):
+    if actual != expected or title_id.decode("ascii", "ignore") not in SUPPORTED_TITLES:
         detected = title_id.decode("ascii") + (f" v{version.decode('ascii')}" if version else "")
-        raise ValueError(f"Detected {detected}. This release supports Cars 3: Driven to Win, CUSA07027 v01.00.")
+        raise ValueError(f"Detected {detected}. This release supports Cars 3: Driven to Win (CUSA07027 / CUSA07083 v01.00).")
     if include_info:
         sys.stdout.buffer.write(title_id + b"\t" + version + b"\n")
     sys.stdout.buffer.write(art)
@@ -823,7 +823,7 @@ def build_image(game, profile, package=None):
         else:
             actual = digest(file) if file.is_file() else None
         if actual != expected:
-            raise ValueError(f"Unsupported or incomplete game ({name}). Expected CUSA07027 v1.00.")
+            raise ValueError(f"Unsupported or incomplete game ({name}). Expected Cars 3 (CUSA07027 / CUSA07083) v1.00.")
     for directory in ("assets", "bundles"):
         present = package.lookup(directory)[1].directory if package else (game / directory).is_dir()
         if not present:
@@ -1079,10 +1079,20 @@ def main():
             if km:
                 env["SPARTAN_KEY_MAP"] = km
         progress = active_root(profile)
+        active_title = TITLE
+        sfo_path = game / "sce_sys/param.sfo"
+        if sfo_path.is_file():
+            try:
+                detected_title = sfo_fields(sfo_path.read_bytes()).get(b"TITLE_ID", b"").rstrip(b"\0").decode("ascii", "ignore")
+                if detected_title in SUPPORTED_TITLES:
+                    active_title = detected_title
+            except Exception:
+                pass
+        sync_title_save(progress, active_title)
         trophy_dir = game if package else Path(resources.enter_context(tempfile.TemporaryDirectory(dir=profile)))
         trophy_text = trophy_dir / "trophy_metadata.txt"
         env["PISTONPORT_TROPHY_METADATA"] = str(trophy_text)
-        meta = progress / "savedata/1/CUSA07027/CUSA07027.sce_sys"
+        meta = progress / f"savedata/1/{active_title}/{active_title}.sce_sys"
         cmd = [HOME / "bin/PistonPort.Game.exe", image, "--app0", game,
                "--user", progress, "--mount", f"/cars3meta={meta}"]
         log = profile / "native-last.log"

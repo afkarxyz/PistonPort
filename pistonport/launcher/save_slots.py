@@ -14,6 +14,7 @@ import zipfile
 from save_trophies import NON_PLATINUM, earned_trophies
 
 TITLE = "CUSA07027"
+SUPPORTED_TITLES = ("CUSA07027", "CUSA07083")
 SELECTED = "selected-save.txt"
 COMPLETE_BUILTIN = "builtin-complete-v2"
 RETIRED_BUILTINS = {"builtin-smokey", "builtin-complete"}
@@ -108,8 +109,9 @@ def sfo_fields(raw):
 
 def sfo_param(raw, timestamp):
     fields = sfo_fields(raw)
-    if any(fields.get(k, b"").rstrip(b"\0") != TITLE.encode() for k in (b"TITLE_ID", b"SAVEDATA_DIRECTORY")):
-        raise ValueError("This save belongs to another title or region. Select a CUSA07027 save.")
+    allowed = {t.encode("ascii") for t in SUPPORTED_TITLES}
+    if any(fields.get(k, b"").rstrip(b"\0") not in allowed for k in (b"TITLE_ID", b"SAVEDATA_DIRECTORY")):
+        raise ValueError("This save belongs to another title or region. Select a Cars 3 (CUSA07027 or CUSA07083) save.")
     return struct.pack("<128s128s1024sI4xq32x", fields.get(b"MAINTITLE", b"")[:127],
                        fields.get(b"SUBTITLE", b"")[:127], fields.get(b"DETAIL", b"")[:1023],
                        int.from_bytes(fields.get(b"SAVEDATA_LIST_PARAM", b"\0")[:4], "little"), timestamp)
@@ -170,8 +172,8 @@ def create_slot(profile, source, slot):
         sfo = read(original_meta / "param.sfo", 512 * 1024)
         if sfo is not None:
             param = sfo_param(sfo, stamp)
-        elif base.name == TITLE:
-            original_meta = base.with_name(TITLE + ".sce_sys")
+        elif base.name in SUPPORTED_TITLES:
+            original_meta = base.with_name(base.name + ".sce_sys")
             param = read(original_meta / "param.bin", 1328)
         else:
             param = None
@@ -212,15 +214,41 @@ def import_save(profile, source):
     return slot
 
 
+def sync_title_save(root, active_title):
+    """Mirror a canonical CUSA07027 slot (e.g. built-in 100% or imported save) to active_title when needed."""
+    if active_title == TITLE or active_title not in SUPPORTED_TITLES:
+        return
+    src_body = root / "savedata/1" / TITLE / TITLE
+    dst_body = root / "savedata/1" / active_title / active_title
+    if not (src_body / "P0").is_file() or (dst_body / "P0").is_file():
+        return
+    dst_body.mkdir(parents=True, exist_ok=True)
+    for item in src_body.iterdir():
+        if item.is_file():
+            (dst_body / item.name).write_bytes(item.read_bytes())
+    src_meta = src_body.with_name(TITLE + ".sce_sys")
+    dst_meta = dst_body.with_name(active_title + ".sce_sys")
+    if src_meta.is_dir():
+        dst_meta.mkdir(parents=True, exist_ok=True)
+        for item in src_meta.iterdir():
+            if item.is_file():
+                (dst_meta / item.name).write_bytes(item.read_bytes())
+
+
 def export_save(profile, slot, destination):
     """Export a save slot as a re-importable PistonPort ZIP archive."""
     if slot in BUILTIN_SAVES and not (profile / "save-slots" / slot).exists():
         create_slot(profile, Path(__file__).with_name("saves") / BUILTIN_SAVES[slot], slot)
     root = slot_root(profile, slot)
-    body = root / "savedata/1" / TITLE / TITLE
-    if not (body / "P0").is_file():
+    candidates = [
+        (t, root / "savedata/1" / t / t)
+        for t in SUPPORTED_TITLES
+        if (root / "savedata/1" / t / t / "P0").is_file()
+    ]
+    if not candidates:
         raise ValueError("This save slot has no saved progress to export yet.")
-    meta = body.with_name(TITLE + ".sce_sys")
+    save_title, body = max(candidates, key=lambda pair: (pair[1] / "P0").stat().st_mtime)
+    meta = body.with_name(save_title + ".sce_sys")
     param = meta / "param.bin"
     if not param.is_file() or param.stat().st_size != 1328:
         raise ValueError("Save metadata (param.bin) is missing for this save slot.")

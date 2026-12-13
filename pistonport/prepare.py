@@ -469,7 +469,7 @@ def prepare(game, reference, llvm, out, shad, prebuilt=None):
     from elftools.elf.elffile import ELFFile
 
     if hashlib.sha256((game / "eboot.bin").read_bytes()).hexdigest() != TARGET_HASH:
-        raise ValueError("Unsupported eboot.bin. This profile targets CUSA07027 01.00.")
+        raise ValueError("Unsupported eboot.bin. This profile targets Cars 3: Driven to Win (CUSA07027 / CUSA07083) 01.00.")
     out.mkdir(parents=True, exist_ok=True)
     for tool in ("prepare.py", "link_modules.py"):
         command = [sys.executable, reference / "scripts" / tool, game, "--out", out]
