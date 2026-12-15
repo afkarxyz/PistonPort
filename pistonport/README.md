@@ -1,6 +1,6 @@
 # PistonPort — Technical Notes & Build
 
-Unofficial native Windows x64 port of *Cars 3: Driven to Win* (PS4 `CUSA07027`, v01.00).
+Unofficial native Windows x64 port of *Cars 3: Driven to Win* (PS4 `CUSA07027` Europe / `CUSA07083` USA, v01.00).
 
 - Supported `eboot.bin` SHA-256: `56d27cc83b7fe34921fb07413dd7c8fb255daf357a3f81c2d882969f001ff654`
 - Profile directory: `%LOCALAPPDATA%\PistonPort` (override with `PISTONPORT_PROFILE`)

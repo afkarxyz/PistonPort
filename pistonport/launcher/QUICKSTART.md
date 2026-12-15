@@ -3,14 +3,14 @@
 ## Quick Start
 
 1. Extract the entire ZIP, keeping `PistonPort.exe` beside `PistonPort.Runtime`.
-2. Open `PistonPort.exe` and pick either a playable PS4 **PKG** or an extracted folder containing `eboot.bin` (`CUSA07027`, v01.00).
+2. Open `PistonPort.exe` and pick either a playable PS4 **PKG** or an extracted folder containing `eboot.bin` (`CUSA07027` Europe or `CUSA07083` USA, v01.00).
 3. Click **Play** in the bottom-right corner. First launch prepares a local native image in `%LOCALAPPDATA%\PistonPort` (~28 MiB); later launches reuse it.
    - Keep the PKG file in place when playing from PKG mode.
    - Pass `PistonPort.exe --play` to launch straight into the game (useful for Steam, Playnite, or Armoury Crate).
 
 ## Saves & Trophies
 
-- **Saves**: Choose **Use My Progress** for your own save, or **100% Complete** (all characters, 136/136 Skill Checks, 22/22 trophies). Use **Import Save…** / **Export…** to back up or transfer `CUSA07027` saves as ZIP archives.
+- **Saves**: Choose **Use My Progress** for your own save, or **100% Complete** (all characters, 136/136 Skill Checks, 22/22 trophies). Use **Import Save…** / **Export…** to back up or transfer `CUSA07027` / `CUSA07083` saves as ZIP archives.
 - **Trophies**: View trophy progress in the **Trophies** tab or press **F8** (**R3 + R2** on controller) in-game.
 
 ## Controls
@@ -28,6 +28,6 @@
 
 ## Requirements
 
-Windows x64, a Vulkan-capable GPU driver, and your own *Cars 3: Driven to Win* PS4 dump (`CUSA07027` v01.00).
+Windows x64, a Vulkan-capable GPU driver, and your own *Cars 3: Driven to Win* PS4 dump (`CUSA07027` Europe or `CUSA07083` USA, v01.00).
 
 [Technical Notes & Build](../README.md) · [License](../../LICENSE)
