@@ -1,0 +1,261 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Cars 3: Driven to Win (PistonPort)",
+  "repo": "afkarxyz/PistonPort",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your copy of Cars 3: Driven to Win for PS4 (CUSA07027 Europe or CUSA07083 USA, v01.00): a playable .pkg file, or an extracted folder with eboot.bin.",
+      "formats": [
+        { "type": "file", "extensions": ["pkg"] },
+        { "type": "folder" }
+      ],
+      "check": {
+        "file": "eboot.bin",
+        "ids": ["CUSA07027", "CUSA07083"]
+      }
+    }
+  ],
+  "prepare": {
+    "program": ["PistonPort.Runtime/python/python.exe"],
+    "args": [
+      "{install}/PistonPort.Runtime/tools/boot.py",
+      "--game", "{input:game}",
+      "--profile", "{data}",
+      "--prepare-only"
+    ],
+    "label": "Preparing Cars 3 runtime image"
+  },
+  "start": {
+    "program": ["PistonPort.Runtime/python/python.exe"],
+    "args": [
+      "{install}/PistonPort.Runtime/tools/boot.py",
+      "--game", "{input:game}",
+      "--profile", "{data}"
+    ]
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [{ "path": "{data}/pistonport.ini" }],
+      "new": {
+        "display_mode": "borderless",
+        "render_resolution": "native",
+        "shadow_resolution": "2048",
+        "anisotropy": "16",
+        "motion_blur": "0",
+        "bloom": "1",
+        "fov_scale": "100",
+        "skip_intro": "1",
+        "high_lod": "0",
+        "fsr1": "0",
+        "rcas": "0",
+        "async_shaders": "1",
+        "fps_limit": "60",
+        "vsync": "1",
+        "show_fps": "1",
+        "vibration": "100",
+        "master_volume": "100",
+        "language": "1"
+      }
+    }
+  ],
+  "saves": [
+    "{data}/savedata",
+    "{data}/pistonport.ini"
+  ],
+  "folders": {
+    "saves": [{ "path": "{data}/savedata" }],
+    "logs": [{ "path": "{data}" }],
+    "cache": [{ "path": "{data}/user/cache" }]
+  },
+  "exit_codes": {
+    "20": "Your CPU is missing an instruction set required by the runtime. Make sure you are on the latest PistonPort release."
+  },
+  "system": {
+    "windows": {
+      "version": "10",
+      "graphics": {
+        "vulkan": "1.3"
+      }
+    }
+  },
+  "settings": [
+    {
+      "id": "display_mode",
+      "label": "Window",
+      "help": "Borderless fills the screen and switches apps quickly. Fullscreen gives the game exclusive control.",
+      "choices": [
+        { "label": "Borderless", "set": { "display_mode": "borderless" } },
+        { "label": "Fullscreen", "set": { "display_mode": "fullscreen" } },
+        { "label": "Windowed", "set": { "display_mode": "windowed" } }
+      ],
+      "defaults": { "display_mode": "borderless" }
+    },
+    {
+      "id": "render_resolution",
+      "label": "Resolution",
+      "help": "Internal rendering resolution. 1080p is the PS4 native resolution. Ultrawide options adjust the camera FOV automatically.",
+      "choices": [
+        { "label": "540p", "set": { "render_resolution": "540p" } },
+        { "label": "720p", "set": { "render_resolution": "720p" } },
+        { "label": "900p", "set": { "render_resolution": "900p" } },
+        { "label": "1080p (Native)", "set": { "render_resolution": "native" } },
+        { "label": "1440p", "set": { "render_resolution": "1440p" } },
+        { "label": "4K", "set": { "render_resolution": "4k" } },
+        { "label": "2560 x 1080 (21:9)", "set": { "render_resolution": "2560x1080" } },
+        { "label": "3440 x 1440 (21:9)", "set": { "render_resolution": "3440x1440" } }
+      ],
+      "defaults": { "render_resolution": "native" }
+    },
+    {
+      "id": "fps_limit",
+      "label": "Frame rate",
+      "help": "Target frame rate cap. 60 FPS is smooth on most PCs; Unlimited removes the frame cap.",
+      "choices": [
+        { "label": "30 FPS", "set": { "fps_limit": "30" } },
+        { "label": "60 FPS", "set": { "fps_limit": "60" } },
+        { "label": "120 FPS", "set": { "fps_limit": "120" } },
+        { "label": "Unlimited", "set": { "fps_limit": "0" } }
+      ],
+      "defaults": { "fps_limit": "60" }
+    },
+    {
+      "id": "vsync",
+      "label": "VSync",
+      "help": "Syncs presentation to your display refresh rate to prevent tearing.",
+      "choices": [
+        { "label": "On", "set": { "vsync": "1" } },
+        { "label": "Off", "set": { "vsync": "0" } }
+      ],
+      "defaults": { "vsync": "1" }
+    },
+    {
+      "id": "shadow_resolution",
+      "label": "Shadows",
+      "help": "Shadow map resolution. Higher values make shadows sharper.",
+      "choices": [
+        { "label": "Low (512)", "set": { "shadow_resolution": "512" } },
+        { "label": "Medium (1024)", "set": { "shadow_resolution": "1024" } },
+        { "label": "High (2048)", "set": { "shadow_resolution": "2048" } },
+        { "label": "Ultra (4096)", "set": { "shadow_resolution": "4096" } }
+      ],
+      "defaults": { "shadow_resolution": "2048" }
+    },
+    {
+      "id": "anisotropy",
+      "label": "Texture filtering",
+      "help": "Keeps road markings and trackside signs sharp at shallow angles.",
+      "choices": [
+        { "label": "Off (1x)", "set": { "anisotropy": "1" } },
+        { "label": "2x", "set": { "anisotropy": "2" } },
+        { "label": "4x", "set": { "anisotropy": "4" } },
+        { "label": "8x", "set": { "anisotropy": "8" } },
+        { "label": "16x", "set": { "anisotropy": "16" } }
+      ],
+      "defaults": { "anisotropy": "16" }
+    },
+    {
+      "id": "fov_scale",
+      "label": "Camera FOV",
+      "help": "Scales the camera field of view.",
+      "choices": [
+        { "label": "85%", "set": { "fov_scale": "85" } },
+        { "label": "90%", "set": { "fov_scale": "90" } },
+        { "label": "95%", "set": { "fov_scale": "95" } },
+        { "label": "100% (Default)", "set": { "fov_scale": "100" } },
+        { "label": "110%", "set": { "fov_scale": "110" } },
+        { "label": "120%", "set": { "fov_scale": "120" } },
+        { "label": "130%", "set": { "fov_scale": "130" } }
+      ],
+      "defaults": { "fov_scale": "100" }
+    },
+    {
+      "id": "bloom",
+      "label": "Bloom",
+      "help": "Soft glow around bright lights and headlights.",
+      "choices": [
+        { "label": "On", "set": { "bloom": "1" } },
+        { "label": "Off", "set": { "bloom": "0" } }
+      ],
+      "defaults": { "bloom": "1" }
+    },
+    {
+      "id": "motion_blur",
+      "label": "Motion blur",
+      "help": "Velocity-based camera motion blur.",
+      "choices": [
+        { "label": "Off", "set": { "motion_blur": "0" } },
+        { "label": "On", "set": { "motion_blur": "1" } }
+      ],
+      "defaults": { "motion_blur": "0" }
+    },
+    {
+      "id": "high_lod",
+      "label": "High LOD",
+      "help": "Keeps higher-detail car and track models at longer distances.",
+      "choices": [
+        { "label": "Off", "set": { "high_lod": "0" } },
+        { "label": "On", "set": { "high_lod": "1" } }
+      ],
+      "defaults": { "high_lod": "0" }
+    },
+    {
+      "id": "fsr1",
+      "label": "FSR 1.0 upscaling",
+      "help": "Upscales lower render resolutions to your display using AMD FidelityFX Super Resolution 1.0.",
+      "choices": [
+        { "label": "Off", "set": { "fsr1": "0" } },
+        { "label": "On", "set": { "fsr1": "1" } }
+      ],
+      "defaults": { "fsr1": "0" }
+    },
+    {
+      "id": "skip_intro",
+      "label": "Skip intro logos",
+      "help": "Skips publisher and studio splash videos on startup.",
+      "choices": [
+        { "label": "On", "set": { "skip_intro": "1" } },
+        { "label": "Off", "set": { "skip_intro": "0" } }
+      ],
+      "defaults": { "skip_intro": "1" }
+    },
+    {
+      "id": "show_fps",
+      "label": "Show FPS",
+      "help": "Displays the frame rate counter overlay in-game.",
+      "choices": [
+        { "label": "On", "set": { "show_fps": "1" } },
+        { "label": "Off", "set": { "show_fps": "0" } }
+      ],
+      "defaults": { "show_fps": "1" }
+    },
+    {
+      "id": "language",
+      "label": "Game language",
+      "help": "In-game text and voice language (availability depends on your disc region).",
+      "choices": [
+        { "label": "English (US)", "set": { "language": "1" } },
+        { "label": "English (UK)", "set": { "language": "18" } },
+        { "label": "French", "set": { "language": "2" } },
+        { "label": "Spanish (Spain)", "set": { "language": "4" } },
+        { "label": "Spanish (Latin America)", "set": { "language": "20" } },
+        { "label": "German", "set": { "language": "3" } },
+        { "label": "Italian", "set": { "language": "5" } },
+        { "label": "Dutch", "set": { "language": "6" } },
+        { "label": "Portuguese (Portugal)", "set": { "language": "7" } },
+        { "label": "Portuguese (Brazil)", "set": { "language": "17" } },
+        { "label": "Russian", "set": { "language": "8" } },
+        { "label": "Polish", "set": { "language": "16" } },
+        { "label": "Japanese", "set": { "language": "0" } }
+      ],
+      "defaults": { "language": "1" }
+    }
+  ],
+  "actions": [
+    { "id": "saves", "label": "Open Saves Folder", "help": "Your Cars 3 save data and settings.", "open": "saves" },
+    { "id": "cache", "label": "Clear Shader Cache", "help": "Compiled Vulkan shaders. Clearing only helps if graphics look wrong after an update.", "clear": "cache" }
+  ]
+}

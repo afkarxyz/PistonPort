@@ -9,6 +9,8 @@ An unofficial native Windows x64 port of *Cars 3: Driven to Win* (PS4).
 
 [**Download for Windows (Latest)**](https://github.com/afkarxyz/PistonPort/releases/latest/download/PistonPort-Windows-x64.zip)
 
+<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 > **No game files are included.** You need a dump from your own PS4 (tested: CUSA07027 Europe and CUSA07083 USA, version 01.00). This project is not affiliated with or endorsed by Disney/Pixar, Warner Bros. Interactive Entertainment, Avalanche Software, or Sony Interactive Entertainment. *Cars 3: Driven to Win* is a trademark of Disney/Pixar.
 
 ![PistonPort launcher showing the Garage](docs/images/pistonport/PistonPort-Launcher.png)

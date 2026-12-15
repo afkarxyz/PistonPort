@@ -1036,8 +1036,14 @@ def main():
     if opt.list_hardware:
         return inspect_hardware()
     if opt.check_update:
+        if os.environ.get("RECOMPLAUNCHER") == "1":
+            print(json.dumps({"available": False, "current": opt.current_version, "latest": opt.current_version, "tag": f"v{opt.current_version}", "title": "Managed by RecompLauncher", "url": "", "asset_url": "", "notes": ""}))
+            return 0
         return inspect_update(opt.current_version)
     if opt.install_update:
+        if os.environ.get("RECOMPLAUNCHER") == "1":
+            print("RecompLauncher keeps PistonPort up to date.")
+            return 0
         if opt.install_dir is None:
             args.error("--install-dir is required for --install-update")
         install_github_update(opt.install_update, opt.install_dir, wait_pid=opt.wait_pid)
@@ -1075,8 +1081,12 @@ def main():
             pkg_path = game
             package = resources.enter_context(Package(game, HOME / "bin/piston_pkg.dll"))
             game = Path(resources.enter_context(tempfile.TemporaryDirectory(prefix="pkg-session-", dir=profile)))
+        if opt.prepare_only and os.environ.get("RECOMPLAUNCHER") == "1":
+            print("progress 0.15 Preparing Cars 3 runtime image", flush=True)
         image = build_image(game, profile, package)
         if opt.prepare_only:
+            if os.environ.get("RECOMPLAUNCHER") == "1":
+                print("progress 1 Ready", flush=True)
             return 0
         config = profile / "pistonport.ini"
         if not config.exists():

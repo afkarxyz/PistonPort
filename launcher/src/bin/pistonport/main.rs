@@ -296,11 +296,13 @@ impl App {
         self.assets = Some(view::Artwork::load(cache));
         let paths = self.paths.clone();
         self.background(move || Message::HardwareLoaded(paths.list_hardware()));
-        self.checking_update = true;
-        let update_paths = self.paths.clone();
-        self.background(move || {
-            Message::UpdateChecked(update_paths.check_update(env!("CARGO_PKG_VERSION")), false)
-        });
+        if std::env::var("RECOMPLAUNCHER").as_deref() != Ok("1") {
+            self.checking_update = true;
+            let update_paths = self.paths.clone();
+            self.background(move || {
+                Message::UpdateChecked(update_paths.check_update(env!("CARGO_PKG_VERSION")), false)
+            });
+        }
         #[cfg(windows)]
         start_gamepad_poller(self.handle.clone(), self.playing_flag.clone());
         if self.page == Page::Trophies {
@@ -724,6 +726,16 @@ impl App {
                 self.hardware = info;
             }
             Message::CheckUpdate if !self.checking_update => {
+                if std::env::var("RECOMPLAUNCHER").as_deref() == Ok("1") {
+                    tx.animated();
+                    self.push_toast(
+                        "Managed by RecompLauncher",
+                        Some("RecompLauncher keeps PistonPort up to date.".into()),
+                        false,
+                        false,
+                    );
+                    return;
+                }
                 self.checking_update = true;
                 self.report("Checking GitHub Releases…", false);
                 let paths = self.paths.clone();
@@ -759,6 +771,16 @@ impl App {
                 self.update_info = Some(result);
             }
             Message::InstallUpdate(asset_url, fallback_url) if !self.busy && !self.installing_update => {
+                if std::env::var("RECOMPLAUNCHER").as_deref() == Ok("1") {
+                    tx.animated();
+                    self.push_toast(
+                        "Managed by RecompLauncher",
+                        Some("RecompLauncher keeps PistonPort up to date.".into()),
+                        false,
+                        false,
+                    );
+                    return;
+                }
                 if asset_url.is_empty() {
                     if let Err(error) = profile::open_url(&fallback_url) {
                         tx.animated();
