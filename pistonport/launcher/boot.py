@@ -24,6 +24,7 @@ sys.path.insert(0, str(HOME / "tools"))
 try:
     from piston_prepare import (
         BASE_DMEM_MB,
+        _probe_image_offset,
         apply_graphics_patches,
         parse_fov_scale,
         parse_resolution,
@@ -35,6 +36,7 @@ except ModuleNotFoundError:
     sys.path.insert(0, str(HOME))
     from prepare import (
         BASE_DMEM_MB,
+        _probe_image_offset,
         apply_graphics_patches,
         parse_fov_scale,
         parse_resolution,
@@ -977,6 +979,41 @@ def read_backdrop(game, tbody_path):
     return 0
 
 
+def prepare_isa_rewrite_table(image: Path) -> Path | None:
+    """Stamp the bundled G3ISA1 rewrite table with the prepared image's SHA-256.
+
+    spartanport-probe only loads `--isa-rewrite` when the host CPU lacks MOVBE,
+    BMI1, LZCNT, or F16C (or when SPARTAN_ISA_REWRITE=1 is set), so modern CPUs
+    pay zero runtime cost while older CPUs (AMD A8/FX, Intel Sandy/Ivy Bridge)
+    automatically emulate missing instructions across any graphics patch preset.
+    """
+    template = Path(__file__).resolve().parent / "cars3_isa_rewrite.bin"
+    if not template.is_file():
+        return None
+    out = image.with_suffix(".isa.bin")
+    try:
+        img_mtime = image.stat().st_mtime
+        tpl_mtime = template.stat().st_mtime
+        if out.is_file() and out.stat().st_mtime >= max(img_mtime, tpl_mtime):
+            return out
+        raw_img = image.read_bytes()
+        img_start, img_size = _probe_image_offset(raw_img)
+        tpl_bytes = bytearray(template.read_bytes())
+        if len(tpl_bytes) < 64 or tpl_bytes[:8] != b"G3ISA1\x00\x00":
+            return None
+        tpl_size = struct.unpack_from("<Q", tpl_bytes, 8)[0]
+        if tpl_size != img_size:
+            return None
+        digest = hashlib.sha256(raw_img[img_start : img_start + img_size]).digest()
+        tpl_bytes[16:48] = digest
+        tmp = out.with_suffix(".isa.tmp")
+        tmp.write_bytes(tpl_bytes)
+        tmp.replace(out)
+        return out
+    except Exception:
+        return None
+
+
 def main():
     args = argparse.ArgumentParser()
     args.add_argument("--game", type=Path)
@@ -1095,6 +1132,9 @@ def main():
         meta = progress / f"savedata/1/{active_title}/{active_title}.sce_sys"
         cmd = [HOME / "bin/PistonPort.Game.exe", image, "--app0", game,
                "--user", progress, "--mount", f"/cars3meta={meta}"]
+        isa_table = prepare_isa_rewrite_table(image)
+        if isa_table:
+            cmd.extend(["--isa-rewrite", isa_table])
         log = profile / "native-last.log"
         with log.open("wb") as stream:
             summary = (
