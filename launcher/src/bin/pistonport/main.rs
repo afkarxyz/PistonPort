@@ -924,7 +924,9 @@ impl App {
                 self.dirty();
             }
             Message::Map(index, pad) if !self.busy => {
-                if let Some(previous) = self.pad.iter().position(|mapped| *mapped == pad) {
+                if pad == UNBOUND_PAD {
+                    self.pad[index] = UNBOUND_PAD;
+                } else if let Some(previous) = self.pad.iter().position(|mapped| *mapped == pad) {
                     self.pad.swap(index, previous);
                 } else {
                     self.pad[index] = pad;
@@ -935,12 +937,14 @@ impl App {
                 if index < 15 && sdl_of_key(&key).is_some() {
                     let prev = self.key_map[index].clone();
                     if prev != key {
-                        if self.key_steer_left == key {
-                            self.key_steer_left = prev;
-                        } else if self.key_steer_right == key {
-                            self.key_steer_right = prev;
-                        } else if let Some(other) = self.key_map.iter().position(|k| *k == key) {
-                            self.key_map[other] = prev;
+                        if key != "Unbound" {
+                            if self.key_steer_left == key {
+                                self.key_steer_left = prev;
+                            } else if self.key_steer_right == key {
+                                self.key_steer_right = prev;
+                            } else if let Some(other) = self.key_map.iter().position(|k| *k == key) {
+                                self.key_map[other] = prev;
+                            }
                         }
                         self.key_map[index] = key;
                         self.dirty();
@@ -948,7 +952,7 @@ impl App {
                 }
             }
             Message::MapSteerKey(right, key) if !self.busy => {
-                if sdl_of_key(&key).is_some() {
+                if key != "Unbound" && sdl_of_key(&key).is_some() {
                     let prev = if right {
                         self.key_steer_right.clone()
                     } else {
@@ -1328,6 +1332,8 @@ const fn pad(
     }
 }
 
+const UNBOUND_PAD: Pad = pad("none", "None", "Unbound", "Unbound", "None");
+
 const DEFAULT_PAD: [Pad; 15] = [
     pad("r2", "righttrigger", "R2", "Accelerate", "F"),
     pad("l2", "lefttrigger", "L2", "Brake / Reverse", "R"),
@@ -1352,11 +1358,14 @@ fn load_bindings(file: &std::path::Path) -> [Pad; 15] {
         .split(',')
         .filter_map(|s| s.split_once('='))
     {
-        if let (Some(index), Some(assigned)) = (
-            DEFAULT_PAD.iter().position(|pad| pad.virtual_button == key),
-            DEFAULT_PAD.iter().find(|pad| pad.physical == physical),
-        ) {
-            mapping[index] = *assigned;
+        let key = key.trim();
+        let physical = physical.trim();
+        if let Some(index) = DEFAULT_PAD.iter().position(|pad| pad.virtual_button == key) {
+            if physical.eq_ignore_ascii_case("None") {
+                mapping[index] = UNBOUND_PAD;
+            } else if let Some(assigned) = DEFAULT_PAD.iter().find(|pad| pad.physical == physical) {
+                mapping[index] = *assigned;
+            }
         }
     }
     mapping
@@ -1373,6 +1382,7 @@ const KEY_CHOICES: &[(&str, &str)] = &[
     ("Space", "Space"), ("Left Shift", "Left Shift"), ("Right Shift", "Right Shift"),
     ("Left Ctrl", "Left Ctrl"), ("Right Ctrl", "Right Ctrl"), ("Left Alt", "Left Alt"),
     ("Enter", "Return"), ("Esc", "Escape"), ("Tab", "Tab"), ("Backspace", "Backspace"),
+    ("Unbound", "None"),
 ];
 
 fn sdl_of_key(label: &str) -> Option<&'static str> {

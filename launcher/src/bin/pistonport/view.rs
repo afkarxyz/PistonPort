@@ -14,7 +14,9 @@ use crate::profile::{
     Slot,
 };
 use crate::trophy_data::{Tier, tier_color};
-use crate::{App, DEFAULT_PAD, KEY_CHOICES, Message, Page, Picker, SettingsTab, ToastNotice};
+use crate::{
+    App, DEFAULT_PAD, KEY_CHOICES, Message, Page, Picker, SettingsTab, ToastNotice, UNBOUND_PAD,
+};
 
 const ICON: &[u8] = include_bytes!("../../../../pistonport/launcher/pistonport.png");
 const DUALSHOCK_STICK: &[u8] =
@@ -1193,11 +1195,16 @@ fn controls(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
         .iter()
         .map(|(k, _)| ((*k).to_owned(), (*k).to_owned()))
         .collect();
+    let steer_key_options: Vec<(String, String)> = key_options
+        .iter()
+        .filter(|(k, _)| k != "Unbound")
+        .cloned()
+        .collect();
     let steer_left_select = selection(
         "key-steer-l",
         "Steer Left",
         &app.key_steer_left,
-        key_options.clone(),
+        steer_key_options.clone(),
         132.0,
         Placement::BottomStart,
         app,
@@ -1209,7 +1216,7 @@ fn controls(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
         "key-steer-r",
         "Steer Right",
         &app.key_steer_right,
-        key_options.clone(),
+        steer_key_options,
         132.0,
         Placement::BottomStart,
         app,
@@ -1258,12 +1265,12 @@ fn controls(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
     let mut list = col().w_full().child(steer_left).child(steer_right);
     for (index, input) in DEFAULT_PAD.iter().enumerate() {
         let assigned = app.pad[index];
+        let is_unbound = assigned == UNBOUND_PAD;
         let mapped = DEFAULT_PAD
             .iter()
-            .position(|p| *p == assigned)
-            .unwrap_or(index);
-        let dualshock = app.assets.as_ref().map(|a| &a.dualshock[mapped]);
-        let xbox = app.assets.as_ref().map(|a| &a.xbox[mapped]);
+            .position(|p| *p == assigned);
+        let dualshock = mapped.and_then(|m| app.assets.as_ref().map(|a| &a.dualshock[m]));
+        let xbox = mapped.and_then(|m| app.assets.as_ref().map(|a| &a.xbox[m]));
         let key_select = selection(
             &format!("key-{}", input.virtual_button),
             input.action,
@@ -1276,11 +1283,14 @@ fn controls(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
             overlays,
             move |key| Message::MapKey(index, key),
         );
+        let mut pad_options: Vec<(crate::Pad, String)> =
+            DEFAULT_PAD.iter().map(|p| (*p, p.label.into())).collect();
+        pad_options.push((UNBOUND_PAD, "Unbound".into()));
         let select = selection(
             &format!("pad-{}", input.virtual_button),
             input.action,
             assigned.label,
-            DEFAULT_PAD.iter().map(|p| (*p, p.label.into())).collect(),
+            pad_options,
             142.0,
             Placement::BottomStart,
             app,
@@ -1288,15 +1298,22 @@ fn controls(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
             overlays,
             move |pad| Message::Map(index, pad),
         );
+        let mut xbox_options: Vec<(crate::Pad, String)> = DEFAULT_PAD
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (*p, XBOX_LABELS[i].into()))
+            .collect();
+        xbox_options.push((UNBOUND_PAD, "Unbound".into()));
+        let xbox_label = if is_unbound {
+            "Unbound"
+        } else {
+            XBOX_LABELS[mapped.unwrap_or(index)]
+        };
         let xbox_select = selection(
             &format!("xbox-{}", input.virtual_button),
             input.action,
-            XBOX_LABELS[mapped],
-            DEFAULT_PAD
-                .iter()
-                .enumerate()
-                .map(|(i, p)| (*p, XBOX_LABELS[i].into()))
-                .collect(),
+            xbox_label,
+            xbox_options,
             142.0,
             Placement::BottomStart,
             app,
