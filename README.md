@@ -5,7 +5,7 @@
 [![Release](https://img.shields.io/github/v/release/afkarxyz/PistonPort?color=8b5cf6&labelColor=black&logo=github&label=Release)](https://github.com/afkarxyz/PistonPort/releases/latest)
 ![Renderer: Vulkan](https://img.shields.io/badge/Renderer-Vulkan-ac162c?labelColor=black)
 
-An unofficial native Windows x64 port of *Cars 3: Driven to Win* (PS4).
+An unofficial native PC port (Windows x64 static recompilation) of *Cars 3: Driven to Win* for the PlayStation 4.
 
 [**Download for Windows (Latest)**](https://github.com/afkarxyz/PistonPort/releases/latest/download/PistonPort-Windows-x64.zip)
 
