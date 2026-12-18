@@ -1127,6 +1127,26 @@ vk::Format Instance::GetSupportedFormat(const vk::Format format,
                 return vk::Format::eR8G8Unorm;
             }
             break;
+        case vk::Format::eA2B10G10R10SnormPack32:
+            if (IsFormatSupported(vk::Format::eR8G8B8A8Snorm, flags)) {
+                return vk::Format::eR8G8B8A8Snorm;
+            }
+            if (IsFormatSupported(vk::Format::eR8G8B8A8Snorm,
+                                  vk::FormatFeatureFlagBits2::eSampledImage |
+                                      vk::FormatFeatureFlagBits2::eColorAttachment)) {
+                return vk::Format::eR8G8B8A8Snorm;
+            }
+            break;
+        case vk::Format::eA2B10G10R10SintPack32:
+            if (IsFormatSupported(vk::Format::eR8G8B8A8Sint, flags)) {
+                return vk::Format::eR8G8B8A8Sint;
+            }
+            if (IsFormatSupported(vk::Format::eR8G8B8A8Sint,
+                                  vk::FormatFeatureFlagBits2::eSampledImage |
+                                      vk::FormatFeatureFlagBits2::eColorAttachment)) {
+                return vk::Format::eR8G8B8A8Sint;
+            }
+            break;
         default:
             break;
         }
