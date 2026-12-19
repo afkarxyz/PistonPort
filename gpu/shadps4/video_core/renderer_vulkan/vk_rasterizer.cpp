@@ -2385,6 +2385,12 @@ bool Rasterizer::BindResources(const Pipeline* pipeline) {
         return false;
     }
 
+    // Sync bound images before descriptor binding to avoid image data corruption
+    // on Intel Windows Vulkan drivers (shadPS4 PR #5586).
+    for (const VideoCore::ImageId image_id : bound_images) {
+        texture_cache.UpdateImage(image_id);
+    }
+
     set_write_index = 0;
     set_writes.clear();
     buffer_infos.clear();
@@ -3796,8 +3802,8 @@ RenderState Rasterizer::BeginRenderingFull(const GraphicsPipeline* pipeline) {
             last_targets[cb].generation = ~0ULL; // FindImage may rewrite the description
             image_id = BindImage(texture_cache.FindImage(desc));
             image = &texture_cache.GetImage(image_id);
+            texture_cache.UpdateImage(image_id);
         }
-        texture_cache.UpdateImage(image_id);
         runtime.SetBackingSamples(image, key.color_samples[cb]);
         const auto& image_view = texture_cache.FindRenderTarget(image_id, desc);
         const auto slice = image_view.info.range.base.layer;
