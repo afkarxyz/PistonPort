@@ -17,6 +17,7 @@
 
 - Default keyboard: **F** accelerate, **R** brake/reverse, **A/D** steer, **E** boost, **Space** select, **Left Shift** back, **Enter** pause.
 - Remap controller buttons in **Controls** and click **Save Controls**.
+- On-screen buttons follow your controller. To choose them yourself, set **Button Icons** in **Settings > Gameplay** to Xbox or PlayStation.
 
 ## Settings Tips
 

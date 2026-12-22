@@ -57,6 +57,7 @@
         "vsync": "1",
         "show_fps": "1",
         "vibration": "100",
+        "glyph_style": "auto",
         "master_volume": "100",
         "language": "1"
       }
@@ -231,6 +232,17 @@
         { "label": "Off", "set": { "show_fps": "0" } }
       ],
       "defaults": { "show_fps": "1" }
+    },
+    {
+      "id": "glyph_style",
+      "label": "Button icons",
+      "help": "Auto shows Xbox buttons when an Xbox-style controller is connected as the game starts.",
+      "choices": [
+        { "label": "Auto", "set": { "glyph_style": "auto" } },
+        { "label": "PlayStation", "set": { "glyph_style": "off" } },
+        { "label": "Xbox", "set": { "glyph_style": "xbox" } }
+      ],
+      "defaults": { "glyph_style": "auto" }
     },
     {
       "id": "language",

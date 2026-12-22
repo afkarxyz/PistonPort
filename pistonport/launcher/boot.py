@@ -18,6 +18,7 @@ import tempfile
 import urllib.error
 import urllib.request
 import zipfile
+import zlib
 
 HOME = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HOME / "tools"))
@@ -58,7 +59,7 @@ GITHUB_RELEASES_PAGE = "https://github.com/afkarxyz/PistonPort/releases"
 VALID_FPS_LIMITS = {"0", "30", "60", "100", "120", "144", "180", "240"}
 VALID_ANISOTROPIES = {"0", "2", "4", "8", "16"}  # 0: the game's own filtering
 VALID_COMPAT_MODES = {"auto", "safe", "standard"}
-VALID_GLYPH_STYLES = {"auto", "off", "xbox", "nintendo", "keyboard"}
+VALID_GLYPH_STYLES = {"auto", "off", "xbox"}  # off: the game's own PlayStation buttons
 LAUNCHER_PRESERVED_KEYS = (
     "shadow_resolution",
     "compat_mode",
@@ -69,6 +70,9 @@ LAUNCHER_PRESERVED_KEYS = (
     "bloom",
     "language",
 )
+# The two copies of the on-screen button textures, and the size of one glyphs_xbox.bin record.
+BUTTON_ARCHIVES = ("bundles/section-gameapp_initialize/_root_.zip", "assets/ui/ui.zip")
+GLYPH_RECORD = 8 + 4096
 CRASH_PREFIXES = ("STOP:", "ERROR:", "Fault:", "Runtime: cannot")
 CRASH_MARKERS = (
     "<Critical>",
@@ -1011,6 +1015,79 @@ def read_backdrop(game, tbody_path):
     return 0
 
 
+def detect_xbox_pad(game_exe, env):
+    """True when the controller to use has A/B/X/Y buttons as on an Xbox pad."""
+    try:
+        found = subprocess.run([str(game_exe), "--gamepad"], env=env, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10,
+                               creationflags=subprocess.CREATE_NO_WINDOW)
+        line = found.stdout.decode("utf-8", errors="replace")
+        pad = re.search(r"^Gamepad: type=(\S+) south=(\S+)", line, re.M)
+        if pad:
+            return pad[1].startswith("xbox") or pad[2] == "a"
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    # Compatibility modes turn SDL's XInput support off, so ask Windows itself.
+    try:
+        xinput = ctypes.WinDLL("xinput9_1_0")
+        state = ctypes.create_string_buffer(16)  # XINPUT_STATE
+        return any(xinput.XInputGetState(slot, state) == 0 for slot in range(4))
+    except (OSError, AttributeError):
+        return False
+
+
+def replace_stored(source, target, pictures):
+    """Copy an uncompressed ZIP, replacing the pixels of the button textures named in pictures.
+
+    Sizes and offsets stay the same; only the pixels and their two checksums change.
+    """
+    data = bytearray(source)
+    left = set(pictures)
+    end = data.rfind(b"PK\5\6")
+    if end < 0 or end + 22 > len(data):
+        raise ValueError("unrecognized archive")
+    count, _, entry = struct.unpack_from("<HII", data, end + 10)
+    for _ in range(count):
+        if data[entry:entry + 4] != b"PK\1\2":
+            raise ValueError("unrecognized archive directory")
+        method = struct.unpack_from("<H", data, entry + 10)[0]
+        packed, size, name_size, extra, comment = struct.unpack_from("<IIHHH", data, entry + 20)
+        local = struct.unpack_from("<I", data, entry + 42)[0]
+        name = data[entry + 46:entry + 46 + name_size].decode("utf-8", errors="replace")
+        key = name.removeprefix("textures/").removesuffix(".tbody")
+        if key in left and name == f"textures/{key}.tbody":
+            start = local + 30 + sum(struct.unpack_from("<HH", data, local + 26))
+            pixels = pictures[key]
+            if method or packed != size or size != 256 + len(pixels) or data[start:start + 4] != b"GNF ":
+                raise ValueError(f"unexpected format of button texture {key}")
+            data[start + 256:start + size] = pixels
+            crc = struct.pack("<I", zlib.crc32(data[start:start + size]))
+            data[entry + 16:entry + 20] = crc
+            if not data[local + 6] & 8:  # bit 3: the checksum follows the data instead
+                data[local + 14:local + 18] = crc
+            left.discard(key)
+        entry += 46 + name_size + extra + comment
+    if left:
+        raise ValueError(f"{len(left)} button textures not found")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp = target.with_suffix(".tmp")
+    temp.write_bytes(data)
+    temp.replace(target)
+
+
+def xbox_button_mounts(game, package, profile):
+    """Guest path and patched copy of each game archive that holds the on-screen buttons."""
+    raw = (Path(__file__).resolve().parent / "glyphs_xbox.bin").read_bytes()
+    pictures = {raw[i:i + 8].hex(): raw[i + 8:i + GLYPH_RECORD] for i in range(0, len(raw), GLYPH_RECORD)}
+    mounts = []
+    for number, name in enumerate(BUTTON_ARCHIVES):
+        source = b"".join(package.chunks(name, 64 * 1024**2)) if package else (game / name).read_bytes()
+        target = profile / f"cache/buttons/xbox-{number}.zip"
+        replace_stored(source, target, pictures)
+        mounts.append((f"/app0/{name}", target))
+    return mounts
+
+
 def prepare_isa_rewrite_table(image: Path) -> Path | None:
     """Stamp the bundled G3ISA1 rewrite table with the prepared image's SHA-256.
 
@@ -1177,6 +1254,18 @@ def main():
         isa_table = prepare_isa_rewrite_table(image)
         if isa_table:
             cmd.extend(["--isa-rewrite", isa_table])
+        glyph_style = options["glyph_style"]
+        glyph_note = ""
+        if glyph_style == "auto":
+            glyph_style = "xbox" if detect_xbox_pad(cmd[0], env) else "off"
+        if glyph_style == "xbox":
+            try:
+                for guest, host in xbox_button_mounts(game, package, profile):
+                    cmd.extend(["--mount", f"{guest}={host}"])
+                env["SPARTAN_GLYPHS"] = "xbox"  # button names in the F1 menu
+            except (ValueError, OSError, struct.error) as error:
+                # Cosmetic: keep the game's own buttons rather than refuse to start.
+                glyph_style, glyph_note = "off", f"Xbox buttons unavailable: {error}\n"
         log = profile / "native-last.log"
         with log.open("wb") as stream:
             summary = (
@@ -1190,6 +1279,7 @@ def main():
                 f"fsr1={int(options['fsr1'])} "
                 f"rcas={int(options['rcas'])}({options['rcas_strength']}%) "
                 f"async_shaders={int(options['async_shaders'])} "
+                f"buttons={'xbox' if glyph_style == 'xbox' else 'playstation'}({options['glyph_style']}) "
                 f"gpu={options['gpu_id']} "
                 f"compat={options['compat_mode']}({'safe' if options['safe_mode'] else 'standard'}) "
                 f"dmem={options['dmem_mb']}MiB "
@@ -1200,7 +1290,7 @@ def main():
                 f"sdl_hid={env.get('SDL_JOYSTICK_HIDAPI', '1')} "
                 f"sdl_thr={env.get('SDL_JOYSTICK_THREAD', '0')}\n"
             )
-            stream.write(summary.encode("utf-8"))
+            stream.write((summary + glyph_note).encode("utf-8"))
             stream.flush()
             try:
                 trp = read_trophy_pack(game, package)

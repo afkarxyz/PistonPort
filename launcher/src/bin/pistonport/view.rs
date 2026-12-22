@@ -10,7 +10,7 @@ use crate::kit::{self as ui, Placement};
 
 use crate::icons;
 use crate::profile::{
-    ANISOTROPIES, COMPAT_MODES, FOV_SCALES, LANGUAGES, MODES, Preset, RATES, SHADOW_SIZES, SIZES,
+    ANISOTROPIES, COMPAT_MODES, FOV_SCALES, GLYPH_STYLES, LANGUAGES, MODES, Preset, RATES, SHADOW_SIZES, SIZES,
     Slot,
 };
 use crate::trophy_data::{Tier, tier_color};
@@ -890,6 +890,14 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
                 overlays,
                 Message::Vibration,
             );
+            let buttons = field(
+                "glyph-style",
+                "Button Icons",
+                cfg.glyph_style.1,
+                GLYPH_STYLES.iter().map(|c| (*c, c.1.into())).collect(),
+                overlays,
+                Message::GlyphStyle,
+            );
             let volume = selection(
                 "volume",
                 "Master Volume",
@@ -962,6 +970,7 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
                 .min_w(0.0)
                 .gap(6.0)
                 .child(section_header(kit, "Controller, Audio & Language"))
+                .child(setting_row(kit, "Button Icons", buttons))
                 .child(setting_row(kit, "Controller Vibration", vibration))
                 .child(setting_row(kit, "Master Volume", volume))
                 .child(setting_row(kit, "Game Language", language));

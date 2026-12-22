@@ -503,8 +503,6 @@ pub const GLYPH_STYLES: &[Choice] = &[
     Choice("auto", "Auto"),
     Choice("off", "PlayStation"),
     Choice("xbox", "Xbox"),
-    Choice("nintendo", "Nintendo"),
-    Choice("keyboard", "Keyboard"),
 ];
 pub const RATES: &[Choice] = &[
     Choice("30", "30 FPS"),
@@ -911,8 +909,9 @@ mod tests {
     #[test]
     fn retired_shadow_size_loads_as_low() {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(config_file(dir.path()), "shadow_resolution=512\nfov_scale=90\n").unwrap();
+        fs::write(config_file(dir.path()), "shadow_resolution=512\nfov_scale=90\nglyph_style=nintendo\n").unwrap();
         let loaded = Settings::load(dir.path());
+        assert_eq!(loaded.glyph_style.0, "auto"); // offered up to v1.1.1, never had pictures
         assert_eq!(loaded.shadow.0, "1024");
         assert_eq!(loaded.fov.0, "90");
     }

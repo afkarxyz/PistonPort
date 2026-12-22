@@ -90,6 +90,7 @@ enum Message {
     RcasStrength(u16),
     AsyncShaders(bool),
     Vibration(u16),
+    GlyphStyle(Choice),
     Gpu(String),
     Monitor(String),
     Compat(Choice),
@@ -881,6 +882,10 @@ impl App {
             }
             Message::AsyncShaders(value) if !self.busy => {
                 self.settings.async_shaders = value;
+                self.dirty();
+            }
+            Message::GlyphStyle(value) if !self.busy => {
+                self.settings.glyph_style = value;
                 self.dirty();
             }
             Message::Vibration(value) if !self.busy => {

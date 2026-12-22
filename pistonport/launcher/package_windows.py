@@ -137,7 +137,7 @@ def refresh(runtime):
     tools = runtime / "tools"
     copy(project / "prepare.py", tools / "piston_prepare.py")
     copy(project / "fibers.py", tools / "fibers.py")
-    for name in ("boot.py", "pkg_reader.py", "save_slots.py", "save_trophies.py", "cars3_isa_rewrite.bin"):
+    for name in ("boot.py", "pkg_reader.py", "save_slots.py", "save_trophies.py", "cars3_isa_rewrite.bin", "glyphs_xbox.bin"):
         copy(here / name, tools / name)
     tree(here / "saves", tools / "saves")
     copy(here / "QUICKSTART.md", outputs / "QUICKSTART.md")

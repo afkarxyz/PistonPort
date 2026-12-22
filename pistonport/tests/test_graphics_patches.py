@@ -1,10 +1,13 @@
 """Exercise graphics patching, ultrawide/FOV/LOD/intro patches, compat env, and crash reports."""
+import io
 import math
 import struct
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -171,6 +174,65 @@ class GraphicsPatchTest(unittest.TestCase):
             base.write_bytes(corrupt)
             with self.assertRaises(ValueError):
                 piston_prepare.apply_graphics_patches(base, Path(tmp) / "out.bin")
+
+
+def button_archive(names, method=zipfile.ZIP_STORED):
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", method) as z:
+        z.writestr("ui/controllerbuttons.mtb", b"BNDL" + bytes(60))
+        for name in names:
+            z.writestr(f"textures/{name}.tbody", b"GNF " + bytes(252) + bytes(4096))
+        z.writestr("textures/0000000000000000.tbody", b"GNF " + bytes(252) + b"\x11" * 4096)
+    return out.getvalue()
+
+
+class ButtonPicturesTest(unittest.TestCase):
+    def setUp(self):
+        raw = (ROOT / "launcher/glyphs_xbox.bin").read_bytes()
+        self.assertEqual(len(raw) % boot.GLYPH_RECORD, 0)
+        self.pictures = {raw[i:i + 8].hex(): raw[i + 8:i + boot.GLYPH_RECORD]
+                         for i in range(0, len(raw), boot.GLYPH_RECORD)}
+        self.assertEqual(len(self.pictures), 14)
+
+    def test_only_button_pixels_change(self):
+        source = button_archive(self.pictures)
+        with tempfile.TemporaryDirectory() as tmp:
+            game, profile = Path(tmp) / "game", Path(tmp) / "profile"
+            for name in boot.BUTTON_ARCHIVES:
+                (game / name).parent.mkdir(parents=True)
+                (game / name).write_bytes(source)
+            mounts = boot.xbox_button_mounts(game, None, profile)
+            self.assertEqual([guest for guest, _ in mounts], ["/app0/" + n for n in boot.BUTTON_ARCHIVES])
+            for guest, host in mounts:
+                self.assertLess(len(guest), 64)  # the runtime's limit for a mount
+                self.assertEqual(host.stat().st_size, len(source))
+                with zipfile.ZipFile(host) as z, zipfile.ZipFile(io.BytesIO(source)) as old:
+                    self.assertIsNone(z.testzip())
+                    for name in old.namelist():
+                        key = name.removeprefix("textures/").removesuffix(".tbody")
+                        want = old.read(name)
+                        if key in self.pictures:
+                            want = want[:256] + self.pictures[key]
+                        self.assertEqual(z.read(name), want)
+            self.assertEqual((game / boot.BUTTON_ARCHIVES[0]).read_bytes(), source)
+
+    def test_unexpected_archives_are_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "out.zip"
+            for source in (button_archive(list(self.pictures)[1:]),
+                           button_archive(self.pictures, zipfile.ZIP_DEFLATED), b"not a zip"):
+                with self.assertRaises(ValueError):
+                    boot.replace_stored(source, target, self.pictures)
+            self.assertFalse(target.exists())
+
+    def test_automatic_choice_follows_the_controller(self):
+        for line, xbox in (("Gamepad: type=xboxone south=a east=b west=x north=y name=Pad", True),
+                           ("Gamepad: type=standard south=a east=b west=x north=y name=Pad", True),
+                           ("Gamepad: type=ps4 south=cross east=circle west=square north=triangle name=Pad", False),
+                           ("Gamepad: type=switchpro south=b east=a west=y north=x name=Pad", False)):
+            done = mock.Mock(stdout=line.encode())
+            with mock.patch.object(boot.subprocess, "run", return_value=done):
+                self.assertEqual(boot.detect_xbox_pad("game.exe", {}), xbox, line)
 
 
 class BootHelpersTest(unittest.TestCase):
