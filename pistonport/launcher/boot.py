@@ -56,7 +56,7 @@ PATCH_VARIANT_VERSION = "v5"
 GITHUB_RELEASES_API = "https://api.github.com/repos/afkarxyz/PistonPort/releases/latest"
 GITHUB_RELEASES_PAGE = "https://github.com/afkarxyz/PistonPort/releases"
 VALID_FPS_LIMITS = {"0", "30", "60", "100", "120", "144", "180", "240"}
-VALID_ANISOTROPIES = {"0", "2", "4", "8", "16"}
+VALID_ANISOTROPIES = {"0", "2", "4", "8", "16"}  # 0: the game's own filtering
 VALID_COMPAT_MODES = {"auto", "safe", "standard"}
 VALID_GLYPH_STYLES = {"auto", "off", "xbox", "nintendo", "keyboard"}
 LAUNCHER_PRESERVED_KEYS = (
@@ -312,6 +312,8 @@ def resolve_runtime_env(values, base_env=None, *, ram_gib=None, adapters=None):
     skip_intro = values.get("skip_intro", "1") != "0"
     high_lod = values.get("high_lod", "0") == "1"
     anisotropy = values.get("anisotropy", "16")
+    if anisotropy == "1":  # "Off (1x)" in RecompLauncher settings up to v1.1.16
+        anisotropy = "0"
     if anisotropy not in VALID_ANISOTROPIES:
         anisotropy = "16"
     compat_mode = values.get("compat_mode", "auto").lower()
@@ -491,6 +493,19 @@ def parse_version_tuple(tag):
     return tuple(parts[:3])
 
 
+def installed_version():
+    """The version this runtime was packaged as; "0.0.0" for a runtime staged without one."""
+    return payload_version(HOME) or "0.0.0"
+
+
+def payload_version(runtime):
+    """The packaged version of a PistonPort.Runtime folder, or "" for releases before v1.1.17."""
+    try:
+        return str(json.loads((runtime / "image.json").read_text(encoding="utf-8")).get("version") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
 def check_github_update(current_version="1.1.0", api_url=None):
     url = api_url or os.environ.get("PISTONPORT_UPDATE_API_URL") or GITHUB_RELEASES_API
     req = urllib.request.Request(
@@ -608,6 +623,11 @@ def install_github_update(asset_url, install_dir, wait_pid=None, spawn_apply=Tru
     try:
         _safe_extract_zip(zip_path, staged_dir)
         payload_dir = _locate_update_payload(staged_dir)
+        # A release once shipped the previous version's files, and every launch offered the
+        # same update again (#17). Refuse to "update" to something that is not newer.
+        offered, installed = payload_version(payload_dir / "PistonPort.Runtime"), installed_version()
+        if offered and parse_version_tuple(offered) <= parse_version_tuple(installed):
+            raise ValueError(f"the download contains v{offered}, but v{installed} is already installed.")
     except (zipfile.BadZipFile, ValueError, OSError) as error:
         shutil.rmtree(work_dir, ignore_errors=True)
         raise ValueError(f"Invalid update archive: {error}") from error
@@ -633,7 +653,16 @@ def install_github_update(asset_url, install_dir, wait_pid=None, spawn_apply=Tru
             "    }",
             "}",
             "Start-Sleep -Milliseconds 400",
-            "& robocopy $PayloadDir $InstallDir /E /IS /IT /R:8 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null",
+            "$failed = Join-Path $InstallDir 'update-failed.txt'",
+            "Remove-Item -LiteralPath $failed -Force",
+            "$copy = & robocopy $PayloadDir $InstallDir /E /IS /IT /R:8 /W:1 /NDL /NJH /NP",
+            # robocopy: 0-7 is success, 8 and up means some files were not copied.
+            "if ($LASTEXITCODE -ge 8) {",
+            "    @('The PistonPort update could not replace every file. Close PistonPort and any antivirus prompt,',",
+            "      'then extract the latest ZIP over this folder: https://github.com/afkarxyz/PistonPort/releases', '') + $copy |",
+            "        Set-Content -LiteralPath $failed -Encoding UTF8",
+            "    Start-Process -FilePath notepad.exe -ArgumentList ('\"' + $failed + '\"')",
+            "}",
             "$exe = Join-Path $InstallDir 'PistonPort.exe'",
             "if (Test-Path $exe) {",
             "    Start-Process -FilePath $exe -WorkingDirectory $InstallDir",
@@ -797,9 +826,12 @@ def inspect_source(game, include_info=False):
         raise ValueError("The game metadata is missing a valid PS4 Title ID.")
     versions = (fields.get(key, b"").rstrip(b"\0") for key in (b"APP_VER", b"VERSION"))
     version = next((value for value in versions if re.fullmatch(rb"[0-9]{2}\.[0-9]{2}", value)), b"")
-    if actual != expected or title_id.decode("ascii", "ignore") not in SUPPORTED_TITLES:
+    # The game program decides, as in build_image: an edition with another Title ID but the
+    # same eboot.bin runs, and one with another eboot.bin cannot.
+    if actual != expected:
         detected = title_id.decode("ascii") + (f" v{version.decode('ascii')}" if version else "")
-        raise ValueError(f"Detected {detected}. This release supports Cars 3: Driven to Win (CUSA07027 / CUSA07083 v01.00).")
+        raise ValueError(f"Detected {detected}. This release supports Cars 3: Driven to Win CUSA07027 and CUSA07083, v01.00. "
+                         f"This copy has a different game program (eboot.bin {actual[:12]}), which PistonPort cannot run yet.")
     if include_info:
         sys.stdout.buffer.write(title_id + b"\t" + version + b"\n")
     sys.stdout.buffer.write(art)
@@ -1018,7 +1050,7 @@ def main():
     args = argparse.ArgumentParser()
     args.add_argument("--game", type=Path)
     args.add_argument("--profile", type=Path)
-    args.add_argument("--current-version", default="1.1.14")
+    args.add_argument("--current-version", default=installed_version())
     args.add_argument("--install-dir", type=Path)
     args.add_argument("--wait-pid", type=int)
     action = args.add_mutually_exclusive_group()

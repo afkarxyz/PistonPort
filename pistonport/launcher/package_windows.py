@@ -1,9 +1,16 @@
-"""Stage the Windows bundle. Game-derived files are regenerated on the player's PC."""
+"""Stage the Windows bundle. Game-derived files are regenerated on the player's PC.
+
+--refresh     update dist/PistonPort from this repository, check it and write the release ZIP
+--stage-only  build the runtime folder without an archive
+"""
+import ctypes
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -106,25 +113,82 @@ def stage(runtime):
     (runtime / "image.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
 
+def source_version():
+    manifest = (repo / "launcher/pistonport/Cargo.toml").read_text(encoding="utf-8")
+    return re.search(r'^version = "([^"]+)"', manifest, re.M).group(1)
+
+
+def exe_version(path):
+    """FileVersion embedded in a Windows executable, or "" when it has none."""
+    api = ctypes.WinDLL("version")
+    size = api.GetFileVersionInfoSizeW(str(path), None)
+    data = ctypes.create_string_buffer(size)
+    if not size or not api.GetFileVersionInfoW(str(path), 0, size, data):
+        return ""
+    value, length = ctypes.c_void_p(), ctypes.c_uint()
+    if not api.VerQueryValueW(data, "\\", ctypes.byref(value), ctypes.byref(length)):
+        return ""
+    high, low = struct.unpack_from("<II", ctypes.string_at(value, length.value), 8)
+    return f"{high >> 16}.{high & 0xFFFF}.{low >> 16}"
+
+
+def refresh(runtime):
+    """Bring the files that come from this repository up to date in an existing bundle."""
+    tools = runtime / "tools"
+    copy(project / "prepare.py", tools / "piston_prepare.py")
+    copy(project / "fibers.py", tools / "fibers.py")
+    for name in ("boot.py", "pkg_reader.py", "save_slots.py", "save_trophies.py", "cars3_isa_rewrite.bin"):
+        copy(here / name, tools / name)
+    tree(here / "saves", tools / "saves")
+    copy(here / "QUICKSTART.md", outputs / "QUICKSTART.md")
+    copy(repo / "recomplauncher.json", outputs / "recomplauncher.json")
+    manifest = json.loads((runtime / "image.json").read_text(encoding="utf-8"))
+    manifest["version"] = source_version()
+    (runtime / "image.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+
+def check(runtime):
+    """Refuse a bundle that is not what the version number says (#17: v1.1.16 shipped v1.1.15)."""
+    version = source_version()
+    built = exe_version(outputs / "PistonPort.exe")
+    if built != version:
+        raise SystemExit(f"PistonPort.exe is v{built or '?'}, the source is v{version}: run BuildLauncher.ps1.")
+    game_exe, fresh = runtime / "bin/PistonPort.Game.exe", repo / "out/gpu/spartanport-probe.exe"
+    if fresh.is_file() and sha(fresh) != sha(game_exe):
+        raise SystemExit("PistonPort.Game.exe is not the latest build: run BuildRuntime.ps1.")
+
+
 def archive(runtime):
-    archive_path = outputs.parent / "PistonPort-Windows-x64.zip"
+    """Write dist/v<version>/PistonPort-Windows-x64.zip, laid out as RecompLauncher expects."""
+    version = source_version()
+    # One folder per version: the asset name is fixed, so an older ZIP must never sit in its place.
+    archive_path = outputs.parent / f"v{version}" / "PistonPort-Windows-x64.zip"
+    archive_path.parent.mkdir(parents=True, exist_ok=True)
     temp = archive_path.with_suffix(".zip.tmp")
     with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED, compresslevel=6, strict_timestamps=False) as z:
-        z.write(outputs / "PistonPort.exe", "PistonPort/PistonPort.exe")
+        for name in ("PistonPort.exe", "QUICKSTART.md", "recomplauncher.json"):
+            z.write(outputs / name, name)
         for file in sorted(runtime.rglob("*")):
-            if file.is_file():
-                z.write(file, "PistonPort/PistonPort.Runtime/" + file.relative_to(runtime).as_posix())
+            if file.is_file() and "__pycache__" not in file.parts:
+                z.write(file, "PistonPort.Runtime/" + file.relative_to(runtime).as_posix())
+    with zipfile.ZipFile(temp) as z:
+        if z.testzip() or json.loads(z.read("PistonPort.Runtime/image.json")).get("version") != version:
+            raise SystemExit("The archive did not verify.")
     temp.replace(archive_path)
-    print(archive_path, archive_path.stat().st_size)
+    print(archive_path, archive_path.stat().st_size, sha(archive_path))
 
 
 if __name__ == "__main__":
-    if "--stage-only" not in sys.argv:
-        with tempfile.TemporaryDirectory() as folder:
-            staged = Path(folder) / runtime.name
-            stage(staged)
-            stage_licenses(staged)
-            archive(staged)
-            tree(staged, runtime)
-    else:
+    if "--stage-only" in sys.argv:
         stage(runtime)
+    else:
+        if "--refresh" not in sys.argv:
+            # From scratch: needs the extracted game and build tools under PISTONPORT_WORK.
+            with tempfile.TemporaryDirectory() as folder:
+                staged = Path(folder) / runtime.name
+                stage(staged)
+                stage_licenses(staged)
+                tree(staged, runtime)
+        refresh(runtime)
+        check(runtime)
+        archive(runtime)

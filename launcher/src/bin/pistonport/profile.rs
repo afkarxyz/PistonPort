@@ -473,7 +473,6 @@ pub const SIZES: &[Choice] = &[
     Choice("4K", "3840 × 2160"),
 ];
 pub const SHADOW_SIZES: &[Choice] = &[
-    Choice("512", "Very Low (512)"),
     Choice("1024", "Low (1024)"),
     Choice("2048", "Default (2048)"),
     Choice("3072", "High (3072)"),
@@ -492,6 +491,9 @@ pub const COMPAT_MODES: &[Choice] = &[
     Choice("standard", "Standard"),
 ];
 pub const FOV_SCALES: &[Choice] = &[
+    Choice("85", "Narrow (-15%)"),
+    Choice("90", "Narrow (-10%)"),
+    Choice("95", "Narrow (-5%)"),
     Choice("100", "Default (100%)"),
     Choice("110", "Wide (+10%)"),
     Choice("120", "Extra Wide (+20%)"),
@@ -610,11 +612,11 @@ impl Default for Settings {
         Self {
             mode: MODES[0],
             size: "native".into(),
-            shadow: SHADOW_SIZES[2],
+            shadow: SHADOW_SIZES[1],
             anisotropy: ANISOTROPIES[4],
             motion_blur: false,
             bloom: true,
-            fov: FOV_SCALES[0],
+            fov: FOV_SCALES[3],
             skip_intro: true,
             high_lod: false,
             fsr1: false,
@@ -656,7 +658,7 @@ impl Settings {
             }
             Preset::Balanced => {
                 self.size = "native".into();
-                self.shadow = SHADOW_SIZES[2];
+                self.shadow = SHADOW_SIZES[1];
                 self.anisotropy = ANISOTROPIES[4];
                 self.rate = RATES[1];
                 self.fsr1 = false;
@@ -669,7 +671,7 @@ impl Settings {
             }
             Preset::HighRefresh => {
                 self.size = "1440p".into();
-                self.shadow = SHADOW_SIZES[3];
+                self.shadow = SHADOW_SIZES[2];
                 self.anisotropy = ANISOTROPIES[4];
                 self.rate = RATES[3];
                 self.fsr1 = false;
@@ -682,7 +684,7 @@ impl Settings {
             }
             Preset::Ultra => {
                 self.size = "4K".into();
-                self.shadow = SHADOW_SIZES[4];
+                self.shadow = SHADOW_SIZES[3];
                 self.anisotropy = ANISOTROPIES[4];
                 self.rate = RATES[3];
                 self.fsr1 = false;
@@ -703,14 +705,16 @@ impl Settings {
                 "display_mode" => settings.mode = find_choice(MODES, value, MODES[0]),
                 "render_resolution" => settings.size = value.to_owned(),
                 "shadow_resolution" => {
-                    settings.shadow = find_choice(SHADOW_SIZES, value, SHADOW_SIZES[2])
+                    // 512 was removed in v1.1.17 (#16): see SHADOW_RESOLUTIONS in prepare.py.
+                    let value = if value == "512" { "1024" } else { value };
+                    settings.shadow = find_choice(SHADOW_SIZES, value, SHADOW_SIZES[1])
                 }
                 "anisotropy" => {
                     settings.anisotropy = find_choice(ANISOTROPIES, value, ANISOTROPIES[4])
                 }
                 "motion_blur" => settings.motion_blur = value == "1",
                 "bloom" => settings.bloom = value != "0",
-                "fov_scale" => settings.fov = find_choice(FOV_SCALES, value, FOV_SCALES[0]),
+                "fov_scale" => settings.fov = find_choice(FOV_SCALES, value, FOV_SCALES[3]),
                 "skip_intro" => settings.skip_intro = value != "0",
                 "high_lod" => settings.high_lod = value == "1",
                 "fsr1" => settings.fsr1 = value == "1",
@@ -878,7 +882,7 @@ mod tests {
         let mut custom = defaults.clone();
         custom.apply_preset(Preset::Handheld);
         assert_eq!(custom.size, "720p");
-        assert_eq!(custom.shadow.0, "512");
+        assert_eq!(custom.shadow.0, "1024");
         assert!(!custom.bloom);
         assert!(custom.fsr1);
         assert!(custom.rcas);
@@ -886,10 +890,10 @@ mod tests {
 
         custom.mode = MODES[1];
         custom.size = "3440x1440".into();
-        custom.shadow = SHADOW_SIZES[3];
+        custom.shadow = SHADOW_SIZES[2];
         custom.anisotropy = ANISOTROPIES[2];
         custom.motion_blur = true;
-        custom.fov = FOV_SCALES[2];
+        custom.fov = FOV_SCALES[5];
         custom.skip_intro = false;
         custom.high_lod = true;
         custom.vibration = 60;
@@ -902,5 +906,14 @@ mod tests {
 
         let loaded = Settings::load(dir.path());
         assert_eq!(loaded, custom);
+    }
+
+    #[test]
+    fn retired_shadow_size_loads_as_low() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(config_file(dir.path()), "shadow_resolution=512\nfov_scale=90\n").unwrap();
+        let loaded = Settings::load(dir.path());
+        assert_eq!(loaded.shadow.0, "1024");
+        assert_eq!(loaded.fov.0, "90");
     }
 }

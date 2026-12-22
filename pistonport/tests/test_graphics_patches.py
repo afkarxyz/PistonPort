@@ -355,6 +355,61 @@ class BootHelpersTest(unittest.TestCase):
                 else:
                     os.environ["PISTONPORT_ALLOW_LOCAL_UPDATE"] = old_allow
 
+    def test_update_with_an_older_payload_is_refused(self):
+        import json, zipfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            home, install_dir = tmp_path / "home", tmp_path / "install"
+            home.mkdir()
+            install_dir.mkdir()
+            (home / "image.json").write_text(json.dumps({"version": "1.1.17"}), encoding="utf-8")
+            zip_path = tmp_path / "release.zip"
+            for version, accepted in (("1.1.16", False), ("1.1.17", False), ("1.1.18", True), (None, True)):
+                with zipfile.ZipFile(zip_path, "w") as zf:
+                    zf.writestr("PistonPort.exe", b"MZ")
+                    zf.writestr("PistonPort.Runtime/image.json", json.dumps({"version": version} if version else {}))
+                with mock.patch.dict("os.environ", {"PISTONPORT_ALLOW_LOCAL_UPDATE": "1"}), \
+                        mock.patch.object(boot, "HOME", home), self.subTest(version=version):
+                    if accepted:
+                        work_dir, _, _ = boot.install_github_update(zip_path.as_uri(), install_dir, spawn_apply=False)
+                        import shutil
+                        shutil.rmtree(work_dir, ignore_errors=True)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "already installed"):
+                            boot.install_github_update(zip_path.as_uri(), install_dir, spawn_apply=False)
+
+    def test_retired_shadow_512_becomes_1024(self):
+        self.assertEqual(piston_prepare.parse_shadow_resolution("512"), 1024)
+        self.assertNotIn(512, piston_prepare.SHADOW_RESOLUTIONS)
+
+    def test_every_recomplauncher_choice_reaches_the_runtime(self):
+        import json
+        manifest = json.loads((ROOT.parent / "recomplauncher.json").read_text(encoding="utf-8"))
+        # Read by the native runtime straight from pistonport.ini, not through boot.py.
+        native = {"display_mode", "vsync", "show_fps"}
+        for setting in manifest["settings"]:
+            for choice in setting["choices"]:
+                for key, value in choice["set"].items():
+                    if key in native:
+                        continue
+                    env, options = boot.resolve_runtime_env({key: value}, {}, ram_gib=32, adapters=["NVIDIA"])
+                    name = {"render_resolution": "resolution"}.get(key, key)
+                    actual = options.get(name, env.get("SPARTAN_" + key.upper()))
+                    actual = str(int(actual)) if isinstance(actual, bool) else str(actual)
+                    self.assertEqual(actual.lower(), value.lower(), f"{key}={value}")
+
+    def test_recomplauncher_languages_match_the_launcher(self):
+        import json, re
+        repo = ROOT.parent
+        source = (repo / "launcher/src/bin/pistonport/profile.rs").read_text(encoding="utf-8")
+        block = source.split("pub const LANGUAGES", 1)[1].split("];", 1)[0]
+        launcher = {label: value for value, label in re.findall(r'Choice\("(\d+)", "([^"]+)"\)', block)}
+        manifest = json.loads((repo / "recomplauncher.json").read_text(encoding="utf-8"))
+        setting = next(s for s in manifest["settings"] if s["id"] == "language")
+        for choice in setting["choices"]:
+            self.assertEqual(launcher[choice["label"]], choice["set"]["language"], choice["label"])
+
     def test_nptoolkit_trophy_sync_patch(self):
         image = bytearray(0x194CC00)
         image[0x194C9A2 : 0x194C9A9] = bytes.fromhex("41 80 7e 10 00 75 6c")

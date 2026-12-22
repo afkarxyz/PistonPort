@@ -45,8 +45,10 @@ _RESOLUTION_ALIASES = {
     "2160p": "4K",
     "3840x2160": "4K",
 }
-SHADOW_RESOLUTIONS = (512, 1024, 2048, 3072, 4096)
-FOV_SCALES = (100, 110, 120, 130)
+# 512 is not offered: a player with Intel UHD graphics got black cars and scenery that 1024
+# fixed (#16). Not reproduced on a UHD 770, where 512 is also no faster than 1024.
+SHADOW_RESOLUTIONS = (1024, 2048, 3072, 4096)
+FOV_SCALES = (85, 90, 95, 100, 110, 120, 130)
 BASE_DMEM_MB = 5056
 # The toolkit and public NetCtl callbacks use the same PS4 calling convention.
 # Both use the offline network provider in this build.
@@ -152,6 +154,8 @@ def parse_shadow_resolution(value):
         size = int(str(value).strip())
     except (TypeError, ValueError):
         return 2048
+    if size == 512:  # saved by v1.1.16 and older
+        return 1024
     return size if size in SHADOW_RESOLUTIONS else 2048
 
 

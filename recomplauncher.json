@@ -6,7 +6,7 @@
   "inputs": [
     {
       "id": "game",
-      "label": "Your copy of Cars 3: Driven to Win for PS4 (CUSA07027 Europe or CUSA07083 USA, v01.00): a playable .pkg file, or an extracted folder with eboot.bin.",
+      "label": "Your copy of Cars 3: Driven to Win for PS4 (CUSA07027 or CUSA07083, v01.00): a playable .pkg file, or an extracted folder with eboot.bin.",
       "formats": [
         { "type": "file", "extensions": ["pkg"] },
         { "type": "folder" }
@@ -137,9 +137,9 @@
       "label": "Shadows",
       "help": "Shadow map resolution. Higher values make shadows sharper.",
       "choices": [
-        { "label": "Low (512)", "set": { "shadow_resolution": "512" } },
-        { "label": "Medium (1024)", "set": { "shadow_resolution": "1024" } },
-        { "label": "High (2048)", "set": { "shadow_resolution": "2048" } },
+        { "label": "Low (1024)", "set": { "shadow_resolution": "1024" } },
+        { "label": "Default (2048)", "set": { "shadow_resolution": "2048" } },
+        { "label": "High (3072)", "set": { "shadow_resolution": "3072" } },
         { "label": "Ultra (4096)", "set": { "shadow_resolution": "4096" } }
       ],
       "defaults": { "shadow_resolution": "2048" }
@@ -149,7 +149,7 @@
       "label": "Texture filtering",
       "help": "Keeps road markings and trackside signs sharp at shallow angles.",
       "choices": [
-        { "label": "Off (1x)", "set": { "anisotropy": "1" } },
+        { "label": "Game default", "set": { "anisotropy": "0" } },
         { "label": "2x", "set": { "anisotropy": "2" } },
         { "label": "4x", "set": { "anisotropy": "4" } },
         { "label": "8x", "set": { "anisotropy": "8" } },
@@ -240,9 +240,9 @@
         { "label": "English (US)", "set": { "language": "1" } },
         { "label": "English (UK)", "set": { "language": "18" } },
         { "label": "French", "set": { "language": "2" } },
-        { "label": "Spanish (Spain)", "set": { "language": "4" } },
+        { "label": "Spanish (Spain)", "set": { "language": "3" } },
         { "label": "Spanish (Latin America)", "set": { "language": "20" } },
-        { "label": "German", "set": { "language": "3" } },
+        { "label": "German", "set": { "language": "4" } },
         { "label": "Italian", "set": { "language": "5" } },
         { "label": "Dutch", "set": { "language": "6" } },
         { "label": "Portuguese (Portugal)", "set": { "language": "7" } },

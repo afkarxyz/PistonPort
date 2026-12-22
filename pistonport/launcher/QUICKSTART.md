@@ -3,7 +3,7 @@
 ## Quick Start
 
 1. Extract the entire ZIP, keeping `PistonPort.exe` beside `PistonPort.Runtime`.
-2. Open `PistonPort.exe` and pick either a playable PS4 **PKG** or an extracted folder containing `eboot.bin` (`CUSA07027` Europe or `CUSA07083` USA, v01.00).
+2. Open `PistonPort.exe` and pick either a playable PS4 **PKG** or an extracted folder containing `eboot.bin` (`CUSA07027` or `CUSA07083`, v01.00).
 3. Click **Play** in the bottom-right corner. First launch prepares a local native image in `%LOCALAPPDATA%\PistonPort` (~28 MiB); later launches reuse it.
    - Keep the PKG file in place when playing from PKG mode.
    - Pass `PistonPort.exe --play` to launch straight into the game (useful for Steam, Playnite, or Armoury Crate).
@@ -28,6 +28,6 @@
 
 ## Requirements
 
-Windows x64, a Vulkan-capable GPU driver, and your own *Cars 3: Driven to Win* PS4 dump (`CUSA07027` Europe or `CUSA07083` USA, v01.00).
+Windows x64, a Vulkan-capable GPU driver, and your own *Cars 3: Driven to Win* PS4 dump (`CUSA07027` or `CUSA07083`, v01.00).
 
 [Technical Notes & Build](../README.md) · [License](../../LICENSE)
