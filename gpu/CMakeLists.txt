@@ -32,6 +32,16 @@ if (SPARTAN_PGO STREQUAL "generate")
     add_compile_options(-fprofile-generate=${SPARTAN_PGO_DIR} -fprofile-update=atomic)
     add_link_options(-fprofile-generate=${SPARTAN_PGO_DIR})
     add_compile_definitions(SPARTAN_PGO_GENERATE)
+elseif (SPARTAN_PGO STREQUAL "use" AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    # Clang (the Windows build) reads one merged file:
+    #   llvm-profdata merge -o <dir>/default.profdata <dir>/*.profraw
+    set(spartanport_profile "${SPARTAN_PGO_DIR}/default.profdata")
+    if (NOT EXISTS "${spartanport_profile}")
+        message(FATAL_ERROR "SPARTAN_PGO=use needs ${spartanport_profile}")
+    endif()
+    add_compile_options("-fprofile-use=${spartanport_profile}" -Wno-profile-instr-unprofiled
+                        -Wno-profile-instr-out-of-date -Wno-backend-plugin)
+    add_link_options("-fprofile-use=${spartanport_profile}")
 elseif (SPARTAN_PGO STREQUAL "use")
     # Partial training keeps unprofiled code optimized normally; counters from concurrent
     # threads can be slightly inconsistent (correction). Functions changed since the profile

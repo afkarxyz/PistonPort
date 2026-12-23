@@ -195,8 +195,13 @@ u32 SpartanDisplayRefreshHz() {
 }
 
 #ifdef SPARTAN_PGO_GENERATE
+#ifdef __clang__
+extern "C" int __llvm_profile_write_file(void);
+extern "C" void __llvm_profile_reset_counters(void);
+#else
 extern "C" void __gcov_dump(void);
 extern "C" void __gcov_reset(void);
+#endif
 // Instrumented build (SPARTAN_PGO=generate): the game often ends through _exit (watchdog, guest
 // exit), which skips the profile write at exit. Write every 30 s and reset: the files sum the
 // intervals.
@@ -205,9 +210,15 @@ static void StartProfileWriter() {
         Common::SetCurrentThreadName("pistonport:pgo");
         for (;;) {
             std::this_thread::sleep_for(std::chrono::seconds(30));
+#ifdef __clang__
+            const bool written = __llvm_profile_write_file() == 0;
+            __llvm_profile_reset_counters();
+#else
+            const bool written = true;
             __gcov_dump();
             __gcov_reset();
-            std::printf("PGO: profile written\n");
+#endif
+            std::printf("PGO: profile %s\n", written ? "written" : "NOT written");
         }
     }).detach();
 }
