@@ -233,7 +233,7 @@ if (WIN32)
     # The guest main thread runs on the process stack: 16 MiB, committed (no stack probes).
     target_link_options(spartanport-probe PRIVATE -Wl,--disable-high-entropy-va "SHELL:-Xlinker --stack -Xlinker 16777216,16777216")
     # PistonPort runtime unit tests (ninja -C out/gpu pad-map-test frame-pacing-test copy-batches-test
-    # incomplete-frames-test).
+    # incomplete-frames-test screen-fade-test).
     add_executable(pad-map-test EXCLUDE_FROM_ALL ../tests/test_pad_map.c ../src/compat_win.c)
     set_target_properties(pad-map-test PROPERTIES C_STANDARD 11 C_EXTENSIONS OFF)
     target_compile_options(pad-map-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
@@ -254,6 +254,10 @@ endif()
 add_executable(incomplete-frames-test EXCLUDE_FROM_ALL ../tests/test_incomplete_frames.cpp)
 target_include_directories(incomplete-frames-test PRIVATE shim)
 target_compile_options(incomplete-frames-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+
+add_executable(screen-fade-test EXCLUDE_FROM_ALL ../tests/test_screen_fade.cpp)
+target_include_directories(screen-fade-test PRIVATE shim)
+target_compile_options(screen-fade-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 
 add_executable(copy-batches-test EXCLUDE_FROM_ALL ../tests/test_copy_batches.cpp shim/spartanport_copy.cpp)
 target_include_directories(copy-batches-test PRIVATE shim shadps4)

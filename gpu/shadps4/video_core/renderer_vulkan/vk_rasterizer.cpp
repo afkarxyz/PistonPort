@@ -4,6 +4,7 @@
 #include <xxhash.h>
 #include "video_core/renderer_vulkan/ui_composition.h"
 #include "spartanport_depth_of_field.h"
+#include "spartanport_screen_fade.h"
 #include "spartanport_settings.h"
 #include "spartanport_toggles.h"
 #include "spartanport_vertex_table.h"
@@ -817,6 +818,17 @@ static bool DisableDepthOfField(void* constants) {
     return true;
 }
 
+/// `constants`: the full-screen fade's constant buffer, a copy that is safe to change.
+static bool CorrectScreenFade(void* constants) {
+    float words[SpartanScreenFade::ConstantWords];
+    std::memcpy(words, constants, sizeof(words));
+    if (!SpartanScreenFade::Correct(words)) {
+        return false;
+    }
+    std::memcpy(constants, words, sizeof(words));
+    return true;
+}
+
 void Rasterizer::CollectRingBindings(const Shader::Info& stage, const PreparedDraw* prepared,
                            boost::container::static_vector<RingBinding, Shader::NUM_BUFFERS>& out) {
     const PreparedStage* prepared_stage = nullptr;
@@ -863,6 +875,9 @@ void Rasterizer::CollectRingBindings(const Shader::Info& stage, const PreparedDr
         }
         if (SpartanDepthOfField::IsComposite(stage.pgm_hash, index, size) && DepthOfFieldOff()) {
             DisableDepthOfField(dst);
+        }
+        if (SpartanScreenFade::IsFade(stage.pgm_hash, index, size)) {
+            CorrectScreenFade(dst);
         }
         constant_ring->Flush(*offset, size);
         out.push_back({index, static_cast<u32>(size), *offset, address});
@@ -3107,23 +3122,34 @@ void Rasterizer::BindBuffers(const Shader::Info& stage, const PreparedStage* pre
             if (shared.owns_lock()) {
                 shared.unlock();
             }
-            alignas(16) std::array<float, SpartanDepthOfField::ConstantWords> dof_constants;
-            bool dof_off = false;
+            // The same for the first frame of the full-screen fade (spartanport_screen_fade.h).
+            alignas(16) std::array<float, SpartanDepthOfField::ConstantWords> changed_constants;
+            u32 changed_size = 0;
             if (vsharp.base_address != 0 && !desc.is_written && !desc.is_formatted &&
                 SpartanDepthOfField::IsComposite(stage.pgm_hash, buffer_index, vsharp.GetSize()) &&
                 DepthOfFieldOff() && memory->IsValidGpuMapping(vsharp.base_address, 0)) {
-                std::memcpy(dof_constants.data(), reinterpret_cast<const void*>(vsharp.base_address),
-                            sizeof(dof_constants));
-                dof_off = DisableDepthOfField(dof_constants.data());
+                std::memcpy(changed_constants.data(), reinterpret_cast<const void*>(vsharp.base_address),
+                            SpartanDepthOfField::ConstantBytes);
+                if (DisableDepthOfField(changed_constants.data())) {
+                    changed_size = SpartanDepthOfField::ConstantBytes;
+                }
+            } else if (vsharp.base_address != 0 && !desc.is_written && !desc.is_formatted &&
+                       SpartanScreenFade::IsFade(stage.pgm_hash, buffer_index, vsharp.GetSize()) &&
+                       memory->IsValidGpuMapping(vsharp.base_address, 0)) {
+                std::memcpy(changed_constants.data(), reinterpret_cast<const void*>(vsharp.base_address),
+                            SpartanScreenFade::ConstantBytes);
+                if (CorrectScreenFade(changed_constants.data())) {
+                    changed_size = SpartanScreenFade::ConstantBytes;
+                }
             }
             if (vsharp.base_address == 0 || vsharp.GetSize() == 0) {
                 buffer_infos.emplace_back(VK_NULL_HANDLE, 0, VK_WHOLE_SIZE);
-            } else if (dof_off) {
+            } else if (changed_size != 0) {
                 auto stream = SharedScope();
                 auto& vk_buffer = buffer_cache.GetStreamBuffer();
-                const u64 offset = vk_buffer.Copy(dof_constants.data(), sizeof(dof_constants), alignment);
+                const u64 offset = vk_buffer.Copy(changed_constants.data(), changed_size, alignment);
                 push_data.AddOffset(binding.buffer, 0);
-                buffer_infos.emplace_back(vk_buffer.Handle(), offset, sizeof(dof_constants));
+                buffer_infos.emplace_back(vk_buffer.Handle(), offset, changed_size);
             } else {
                 const u64 size = memory->ClampRangeSize(vsharp.base_address, vsharp.GetSize());
                 if (size != vsharp.GetSize()) {
