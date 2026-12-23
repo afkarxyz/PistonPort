@@ -51,7 +51,9 @@
         "skip_intro": "1",
         "high_lod": "0",
         "fsr1": "0",
-        "rcas": "0",
+        "anti_aliasing": "smaa",
+        "rcas": "1",
+        "rcas_strength": "50",
         "async_shaders": "1",
         "fps_limit": "60",
         "vsync": "1",
@@ -202,6 +204,27 @@
         { "label": "On", "set": { "high_lod": "1" } }
       ],
       "defaults": { "high_lod": "0" }
+    },
+    {
+      "id": "anti_aliasing",
+      "label": "Anti-aliasing",
+      "help": "Smooths jagged edges. SMAA keeps the picture sharper, FXAA is the lightest.",
+      "choices": [
+        { "label": "Off", "set": { "anti_aliasing": "off" } },
+        { "label": "FXAA", "set": { "anti_aliasing": "fxaa" } },
+        { "label": "SMAA", "set": { "anti_aliasing": "smaa" } }
+      ],
+      "defaults": { "anti_aliasing": "smaa" }
+    },
+    {
+      "id": "rcas",
+      "label": "Sharpening",
+      "help": "Brings out texture detail with AMD RCAS.",
+      "choices": [
+        { "label": "On", "set": { "rcas": "1" } },
+        { "label": "Off", "set": { "rcas": "0" } }
+      ],
+      "defaults": { "rcas": "1" }
     },
     {
       "id": "fsr1",

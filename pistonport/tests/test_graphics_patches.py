@@ -260,6 +260,10 @@ class BootHelpersTest(unittest.TestCase):
         self.assertEqual(env["SPARTAN_ASYNC_SHADERS"], "1")
         self.assertEqual(env["SPARTAN_GLYPH_STYLE"], "xbox")
         self.assertEqual(env["SPARTAN_VIBRATION"], "70")
+        self.assertEqual(env["SPARTAN_ANTI_ALIASING"], "smaa")  # profiles saved before the setting
+        for value, expected in (("off", "off"), ("fxaa", "fxaa"), ("8x", "smaa")):
+            chosen, _ = boot.resolve_runtime_env({"anti_aliasing": value}, base_env={}, ram_gib=16.0, adapters=[])
+            self.assertEqual(chosen["SPARTAN_ANTI_ALIASING"], expected)
 
         # Explicit Safe mode disables AMD paths and pipeline binary cache
         env_safe, opts_safe = boot.resolve_runtime_env(

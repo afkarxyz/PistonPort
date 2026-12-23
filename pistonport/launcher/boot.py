@@ -58,6 +58,7 @@ GITHUB_RELEASES_API = "https://api.github.com/repos/afkarxyz/PistonPort/releases
 GITHUB_RELEASES_PAGE = "https://github.com/afkarxyz/PistonPort/releases"
 VALID_FPS_LIMITS = {"0", "30", "60", "100", "120", "144", "180", "240"}
 VALID_ANISOTROPIES = {"0", "2", "4", "8", "16"}  # 0: the game's own filtering
+VALID_ANTI_ALIASINGS = {"off", "fxaa", "smaa"}
 VALID_COMPAT_MODES = {"auto", "safe", "standard"}
 VALID_GLYPH_STYLES = {"auto", "off", "xbox"}  # off: the game's own PlayStation buttons
 LAUNCHER_PRESERVED_KEYS = (
@@ -346,6 +347,9 @@ def resolve_runtime_env(values, base_env=None, *, ram_gib=None, adapters=None):
         anisotropy = "0"
     if anisotropy not in VALID_ANISOTROPIES:
         anisotropy = "16"
+    anti_aliasing = values.get("anti_aliasing", "smaa").lower()
+    if anti_aliasing not in VALID_ANTI_ALIASINGS:
+        anti_aliasing = "smaa"
     compat_mode = values.get("compat_mode", "auto").lower()
     if compat_mode not in VALID_COMPAT_MODES:
         compat_mode = "auto"
@@ -391,6 +395,7 @@ def resolve_runtime_env(values, base_env=None, *, ram_gib=None, adapters=None):
     env["SPARTAN_FPS_LIMIT"] = rate
     env["SPARTAN_VBLANK_HZ"] = "60"
     env.setdefault("SPARTAN_ANISOTROPY", anisotropy)
+    env.setdefault("SPARTAN_ANTI_ALIASING", anti_aliasing)
     env.setdefault("SPARTAN_MOTION_BLUR", "1" if motion_blur else "0")
     env.setdefault("SPARTAN_FSR1", "1" if fsr1 else "0")
     env.setdefault("SPARTAN_RCAS", "1" if rcas else "0")
@@ -437,6 +442,7 @@ def resolve_runtime_env(values, base_env=None, *, ram_gib=None, adapters=None):
         "skip_intro": skip_intro,
         "high_lod": high_lod,
         "anisotropy": anisotropy,
+        "anti_aliasing": anti_aliasing,
         "compat_mode": compat_mode,
         "safe_mode": safe_mode,
         "dmem_mb": dmem_mb,

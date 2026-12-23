@@ -10,7 +10,7 @@ use crate::kit::{self as ui, Placement};
 
 use crate::icons;
 use crate::profile::{
-    ANISOTROPIES, COMPAT_MODES, FOV_SCALES, GLYPH_STYLES, LANGUAGES, MODES, Preset, RATES, SHADOW_SIZES, SIZES,
+    ANISOTROPIES, ANTI_ALIASINGS, COMPAT_MODES, FOV_SCALES, GLYPH_STYLES, LANGUAGES, MODES, Preset, RATES, SHADOW_SIZES, SIZES,
     Slot,
 };
 use crate::trophy_data::{Tier, tier_color};
@@ -652,6 +652,14 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
                 overlays,
                 Message::Anisotropy,
             );
+            let anti_aliasing = field(
+                "anti-aliasing",
+                "Anti-Aliasing",
+                cfg.anti_aliasing.1,
+                ANTI_ALIASINGS.iter().map(|c| (*c, c.1.into())).collect(),
+                overlays,
+                Message::AntiAliasing,
+            );
             let presets = astryx::action_card(
                 kit,
                 "presets",
@@ -690,6 +698,7 @@ fn settings(app: &App, kit: &Kit, overlays: &mut Vec<El>) -> El {
                 .gap(6.0)
                 .child(section_header(kit, "Rendering Quality"))
                 .child(setting_row(kit, "Shadow Resolution", shadow))
+                .child(setting_row(kit, "Anti-Aliasing", anti_aliasing))
                 .child(setting_row(kit, "Anisotropic Filtering", anisotropy))
                 .child(setting_row(
                     kit,

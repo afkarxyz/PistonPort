@@ -85,6 +85,7 @@ enum Message {
     Fov(Choice),
     SkipIntro(bool),
     HighLod(bool),
+    AntiAliasing(Choice),
     Fsr1(bool),
     Rcas(bool),
     RcasStrength(u16),
@@ -879,6 +880,10 @@ impl App {
             }
             Message::HighLod(value) if !self.busy => {
                 self.settings.high_lod = value;
+                self.dirty();
+            }
+            Message::AntiAliasing(value) if !self.busy => {
+                self.settings.anti_aliasing = value;
                 self.dirty();
             }
             Message::Fsr1(value) if !self.busy => {

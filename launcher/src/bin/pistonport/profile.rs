@@ -488,6 +488,11 @@ pub const ANISOTROPIES: &[Choice] = &[
     Choice("8", "8x"),
     Choice("16", "16x"),
 ];
+pub const ANTI_ALIASINGS: &[Choice] = &[
+    Choice("off", "Off"),
+    Choice("fxaa", "FXAA (Light)"),
+    Choice("smaa", "SMAA (Default)"),
+];
 pub const COMPAT_MODES: &[Choice] = &[
     Choice("auto", "Auto"),
     Choice("safe", "Safe (AMD / Handheld)"),
@@ -571,6 +576,7 @@ pub struct Settings {
     pub size: String,
     pub shadow: Choice,
     pub anisotropy: Choice,
+    pub anti_aliasing: Choice,
     pub motion_blur: bool,
     pub bloom: bool,
     pub fov: Choice,
@@ -615,14 +621,15 @@ impl Default for Settings {
             size: "native".into(),
             shadow: SHADOW_SIZES[1],
             anisotropy: ANISOTROPIES[4],
+            anti_aliasing: ANTI_ALIASINGS[2],
             motion_blur: false,
             bloom: true,
             fov: FOV_SCALES[3],
             skip_intro: true,
             high_lod: false,
             fsr1: false,
-            rcas: false,
-            rcas_strength: 75,
+            rcas: true,
+            rcas_strength: 50,
             async_shaders: true,
             vibration: 100,
             glyph_style: GLYPH_STYLES[0],
@@ -647,6 +654,7 @@ impl Settings {
                 self.size = "720p".into();
                 self.shadow = SHADOW_SIZES[0];
                 self.anisotropy = ANISOTROPIES[2];
+                self.anti_aliasing = ANTI_ALIASINGS[1];
                 self.rate = RATES[1];
                 self.fsr1 = true;
                 self.rcas = true;
@@ -662,8 +670,10 @@ impl Settings {
                 self.shadow = SHADOW_SIZES[1];
                 self.anisotropy = ANISOTROPIES[4];
                 self.rate = RATES[1];
+                self.anti_aliasing = ANTI_ALIASINGS[2];
                 self.fsr1 = false;
-                self.rcas = false;
+                self.rcas = true;
+                self.rcas_strength = 50;
                 self.async_shaders = true;
                 self.motion_blur = false;
                 self.bloom = true;
@@ -675,8 +685,10 @@ impl Settings {
                 self.shadow = SHADOW_SIZES[2];
                 self.anisotropy = ANISOTROPIES[4];
                 self.rate = RATES[3];
+                self.anti_aliasing = ANTI_ALIASINGS[2];
                 self.fsr1 = false;
-                self.rcas = false;
+                self.rcas = true;
+                self.rcas_strength = 50;
                 self.async_shaders = true;
                 self.motion_blur = false;
                 self.bloom = true;
@@ -688,8 +700,10 @@ impl Settings {
                 self.shadow = SHADOW_SIZES[3];
                 self.anisotropy = ANISOTROPIES[4];
                 self.rate = RATES[3];
+                self.anti_aliasing = ANTI_ALIASINGS[2];
                 self.fsr1 = false;
-                self.rcas = false;
+                self.rcas = true;
+                self.rcas_strength = 50;
                 self.async_shaders = true;
                 self.motion_blur = false;
                 self.bloom = true;
@@ -728,6 +742,9 @@ impl Settings {
                 }
                 "anisotropy" => {
                     settings.anisotropy = find_choice(ANISOTROPIES, value, ANISOTROPIES[4])
+                }
+                "anti_aliasing" => {
+                    settings.anti_aliasing = find_choice(ANTI_ALIASINGS, value, ANTI_ALIASINGS[2])
                 }
                 "motion_blur" => settings.motion_blur = value == "1",
                 "bloom" => settings.bloom = value != "0",
@@ -786,6 +803,7 @@ impl Settings {
             ("render_resolution", self.size.clone()),
             ("shadow_resolution", self.shadow.0.to_owned()),
             ("anisotropy", self.anisotropy.0.to_owned()),
+            ("anti_aliasing", self.anti_aliasing.0.to_owned()),
             ("motion_blur", u8::from(self.motion_blur).to_string()),
             ("bloom", u8::from(self.bloom).to_string()),
             ("fov_scale", self.fov.0.to_owned()),
@@ -891,6 +909,8 @@ mod tests {
         assert!(defaults.skip_intro);
         assert!(!defaults.high_lod);
         assert!(defaults.async_shaders);
+        assert_eq!(defaults.anti_aliasing.0, "smaa");
+        assert!(defaults.rcas);
         assert_eq!(defaults.vibration, 100);
         assert_eq!(defaults.glyph_style.0, "auto");
         assert_eq!(defaults.gpu_id, "auto");
@@ -903,6 +923,7 @@ mod tests {
         assert!(!custom.bloom);
         assert!(custom.fsr1);
         assert!(custom.rcas);
+        assert_eq!(custom.anti_aliasing.0, "fxaa");
         assert_eq!(custom.compat.0, "auto");
 
         custom.mode = MODES[1];
@@ -910,6 +931,7 @@ mod tests {
         custom.shadow = SHADOW_SIZES[2];
         custom.anisotropy = ANISOTROPIES[2];
         custom.motion_blur = true;
+        custom.anti_aliasing = ANTI_ALIASINGS[0];
         custom.fov = FOV_SCALES[5];
         custom.skip_intro = false;
         custom.high_lod = true;
