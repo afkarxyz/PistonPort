@@ -8,6 +8,7 @@
 
 #include <condition_variable>
 
+#include "spartanport_incomplete_frames.h"
 #include "core/libraries/videoout/buffer.h"
 #include "video_core/renderer_vulkan/host_passes/aa_pass.h"
 #include "video_core/renderer_vulkan/host_passes/fsr_pass.h"
@@ -50,6 +51,8 @@ struct Frame {
     /// spartanport: with sdr_white_nits, the peak its highlights were rolled off towards, which
     /// screenshots undo before mapping white back; 0 for any other frame.
     float sdr_peak_nits = 0.0f;
+    /// spartanport: too many draws are missing: the picture before it stays (Present).
+    bool hold = false;
 };
 
 enum SchedulerType {
@@ -138,6 +141,8 @@ private:
     HostPasses::PostProcessingPass pp_pass;
     AmdGpu::Liverpool* liverpool;
     Scheduler draw_scheduler;
+    SpartanIncompleteFrames::Holder incomplete_frames; ///< spartanport: PrepareFrame
+    bool last_frame_held = false;
     std::deque<u64> recent_frame_ticks; ///< spartanport: SPARTAN_FRAMES_AHEAD bound (PrepareFrame)
     Scheduler present_scheduler;
     Scheduler flip_scheduler;

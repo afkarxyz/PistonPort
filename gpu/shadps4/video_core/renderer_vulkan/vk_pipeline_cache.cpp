@@ -12,6 +12,7 @@
 #include <ranges>
 #include <string>
 #include <unordered_set>
+#include "spartanport_incomplete_frames.h"
 #include "spartanport_overlay.h"
 #include "spartanport_threads.h"
 
@@ -439,6 +440,7 @@ std::atomic<u64> g_spartanport_capture_ns, g_spartanport_async_ns, g_spartanport
 std::atomic<u64> g_spartanport_snapshot_ns, g_spartanport_guest_wait_ns;
 std::atomic<u32> g_spartanport_pool_reuses;
 std::atomic<u32> g_spartanport_pending_draws;
+std::atomic<u32> g_spartanport_missing_draws; ///< in the frame being drawn (Presenter::PrepareFrame)
 namespace {
 struct PhaseTimer {
     std::atomic<u64>& counter;
@@ -774,6 +776,16 @@ const GraphicsPipeline* PipelineCache::TryPreparedPipeline(const PreparedDraw& p
     return pipeline;
 }
 
+/// A draw left out because its shaders are not ready.
+static void NoteMissingDraw(const AmdGpu::Regs& regs) {
+    ++g_spartanport_pending_draws;
+    // Rectangles are full-screen passes: one missing can lose the whole picture.
+    g_spartanport_missing_draws.fetch_add(regs.primitive_type == AmdGpu::PrimitiveType::RectList
+                                              ? SpartanIncompleteFrames::StartMissing
+                                              : 1,
+                                          std::memory_order_relaxed);
+}
+
 const GraphicsPipeline* PipelineCache::GetGraphicsPipeline(const DrawIndirectParams params,
                                                            const PreparedDraw* prepared) {
     SeedWorkerCaches();
@@ -792,7 +804,7 @@ const GraphicsPipeline* PipelineCache::GetGraphicsPipeline(const DrawIndirectPar
     sel.draw_indirect_params = params;
     if (!RefreshGraphicsKey(sel)) {
         if (sel.compilation_pending) {
-            ++g_spartanport_pending_draws;
+            NoteMissingDraw(*sel.regs);
         }
         return nullptr;
     }
@@ -832,7 +844,7 @@ const GraphicsPipeline* PipelineCache::GetGraphicsPipeline(const DrawIndirectPar
                 pending_graphics.emplace(sel.graphics_key, std::move(build));
             }
         }
-        ++g_spartanport_pending_draws;
+        NoteMissingDraw(*sel.regs);
         return nullptr;
     }
     const auto [it, is_new] = graphics_pipelines.try_emplace(sel.graphics_key);

@@ -662,6 +662,17 @@ static void DumpRaw(const Instance& instance, Scheduler& scheduler, vk::CommandB
     });
 }
 
+extern std::atomic<u32> g_spartanport_missing_draws;
+
+/// SPARTAN_HOLD_INCOMPLETE=0 shows frames whose shaders are still compiling (tests).
+static bool HoldIncompleteFrames() {
+    static const bool enabled = [] {
+        const char* env = std::getenv("SPARTAN_HOLD_INCOMPLETE");
+        return !(env && env[0] == '0');
+    }();
+    return enabled;
+}
+
 Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& attribute,
                                VAddr cpu_address) {
     // spartanport: SPARTAN_FRAME_DUMP_TRIGGER=<file>: when the file exists it is removed and this frame's
@@ -682,6 +693,11 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
 
     Frame* frame = GetRenderFrame();
     frame->is_generated = false;
+    const bool after_hold = std::exchange(
+        last_frame_held, incomplete_frames.Hold(g_spartanport_missing_draws.exchange(0),
+                                                std::chrono::steady_clock::now()) &&
+                             HoldIncompleteFrames());
+    frame->hold = last_frame_held;
 
     const auto frame_subresources = vk::ImageSubresourceRange{
         .aspectMask = vk::ImageAspectFlagBits::eColor,
@@ -857,6 +873,7 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
         generated->sdr_peak_nits = frame->sdr_peak_nits;
         pp_pass.Render(cmdbuf, generated_view, image_size, *generated, pp_settings);
         generated->is_generated = true;
+        generated->hold = frame->hold || after_hold; // made from a frame that was not shown
         frame->generated = generated;
     }
     if (frame_dump) {
@@ -1072,12 +1089,20 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
     // Free the frame for reuse
     const auto free_frame = [&] {
         if (!is_reusing_frame) {
-            last_submit_frame = frame;
+            if (!frame->hold) {
+                last_submit_frame = frame;
+            }
             std::scoped_lock fl{free_mutex};
             free_queue.push(frame);
             free_cv.notify_one();
         }
     };
+
+    // spartanport: the window keeps its picture until the scene is complete.
+    if (frame->hold && !is_reusing_frame) {
+        free_frame();
+        return;
+    }
 
     // spartanport: a minimized window has no pixels on Windows (0x0) or is hidden/occluded; keep the swapchain
     // and skip presenting until the window is restored.
@@ -1310,6 +1335,7 @@ Frame* Presenter::GetRenderFrame() {
         // Take the frame from the queue
         frame = free_queue.front();
         free_queue.pop();
+        frame->hold = false;
     }
 
     const auto queue_ready = profile ? Clock::now() : Clock::time_point{};
