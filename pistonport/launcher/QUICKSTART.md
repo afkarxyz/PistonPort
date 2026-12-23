@@ -21,7 +21,7 @@
 
 ## Settings Tips
 
-- **Quick Presets** (**Settings → Display & Graphics**): One-click **Handheld (720p)**, **Balanced (1080p)**, **High Refresh (1440p)**, or **Ultra (4K)**.
+- **Quick Presets** (**Settings → Display & Graphics**): One-click **Handheld (720p)**, **Balanced (1080p)**, **High Refresh (1440p)**, or **Ultra (4K)**. On a PC with only integrated graphics, a new profile starts with the Handheld picture settings.
 - **Ultrawide**: `21:9` and `32:9` resolutions automatically use Hor+ 3D scaling with a centered 16:9 HUD.
 - **Frame Rate**: Choose `30`–`240` FPS or `Unlimited` (default: `60` FPS with VSync).
 - **AMD / Handhelds**: Leave **GPU Compatibility** on **Auto** (or **Safe**). Enable **FSR 1 + RCAS** under **Upscaling & Hardware** when rendering at `720p`/`900p`.

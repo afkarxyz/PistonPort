@@ -351,6 +351,22 @@ class BootHelpersTest(unittest.TestCase):
             self.assertIn("render_resolution=3440x1440", report)
             self.assertIn("VK_ERROR_OUT_OF_DEVICE_MEMORY", report)
 
+    def test_new_profiles_start_light_on_integrated_graphics(self):
+        integrated, card = (0, 1, "Intel(R) UHD Graphics 770"), (1, 2, "NVIDIA GeForce RTX 4070")
+        software = (2, 4, "llvmpipe")
+        self.assertTrue(boot.integrated_graphics_only([integrated, software]))
+        self.assertFalse(boot.integrated_graphics_only([integrated, card]))
+        self.assertFalse(boot.integrated_graphics_only([software]))
+        self.assertFalse(boot.integrated_graphics_only([]))
+        for light, resolution, shadow in ((True, "720p", 1024), (False, "native", 2048)):
+            values = boot.parse_ini(boot.default_config(light).decode())
+            env, options = boot.resolve_runtime_env(
+                values, base_env={}, ram_gib=16.0, adapters=["Intel(R) UHD Graphics 770"]
+            )
+            self.assertEqual(options["resolution"], resolution)
+            self.assertEqual(options["shadow_resolution"], shadow)
+            self.assertEqual(env["SPARTAN_FSR1"], str(int(light)))
+
     def test_version_parsing_and_update_comparison(self):
         self.assertEqual(boot.parse_version_tuple("v1.0.0"), (1, 0, 0))
         self.assertEqual(boot.parse_version_tuple("windows-v1.2.3-test1"), (1, 2, 3))

@@ -725,6 +725,19 @@ impl App {
             }
             Message::HardwareLoaded(info) => {
                 self.hardware = info;
+                if self.settings.adapt_to_new_pc(&self.paths.profile, &self.hardware) {
+                    tx.animated();
+                    self.push_toast(
+                        "Graphics Set for This PC",
+                        Some(
+                            "This PC has integrated graphics, so the game starts at 720p with \
+                             upscaling. You can change this in Settings > Graphics."
+                                .into(),
+                        ),
+                        false,
+                        false,
+                    );
+                }
             }
             Message::CheckUpdate if !self.checking_update => {
                 if std::env::var("RECOMPLAUNCHER").as_deref() == Ok("1") {

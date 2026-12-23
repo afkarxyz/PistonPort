@@ -95,6 +95,21 @@ def parse_ini(text):
     return values
 
 
+def default_config(integrated):
+    """pistonport.ini of a new profile. Integrated graphics start with the Handheld preset's
+    picture settings: Intel UHD 770 runs the first race at 15-19 FPS in 1080p and 31-35 with these.
+    """
+    text = "fps_limit=60\nshow_fps=1\nmotion_blur=0\nskip_intro=1\nasync_shaders=1\n"
+    if integrated:
+        text += (
+            "render_resolution=720p\nshadow_resolution=1024\nanisotropy=4\nbloom=0\n"
+            "fsr1=1\nrcas=1\nrcas_strength=75\n"
+        )
+    else:
+        text += "anisotropy=16\n"
+    return text.encode()
+
+
 def restore_launcher_keys(config_path, saved_keys):
     """Restore launcher-only INI keys if the in-game overlay rewrote pistonport.ini."""
     if not saved_keys or not config_path.is_file():
@@ -176,8 +191,8 @@ def display_adapters():
     return adapters
 
 
-def vulkan_gpus():
-    """Return [(index, name), ...] in the exact order Vulkan / SPARTAN_GPU_ID uses."""
+def vulkan_devices():
+    """Return [(index, VkPhysicalDeviceType, name), ...] in the order SPARTAN_GPU_ID uses."""
     if os.name != "nt":
         return []
     try:
@@ -222,17 +237,28 @@ def vulkan_gpus():
             devs = (ctypes.c_void_p * count.value)()
             vk.vkEnumeratePhysicalDevices(inst, ctypes.byref(count), devs)
             buf = ctypes.create_string_buffer(1024)
-            names = []
+            found = []
             for i in range(count.value):
                 vk.vkGetPhysicalDeviceProperties(devs[i], buf)
                 name = bytes(buf[20:276]).split(b"\0", 1)[0].decode("utf-8", "replace").strip()
                 if name:
-                    names.append((i, name))
-            return names
+                    found.append((i, int.from_bytes(buf[16:20], "little"), name))
+            return found
         finally:
             vk.vkDestroyInstance(inst, None)
     except OSError:
         return []
+
+
+def vulkan_gpus():
+    """Return [(index, name), ...] in the exact order Vulkan / SPARTAN_GPU_ID uses."""
+    return [(index, name) for index, _, name in vulkan_devices()]
+
+
+def integrated_graphics_only(devices=None):
+    """True when the PC has integrated graphics and no graphics card."""
+    kinds = {kind for _, kind, _ in (vulkan_devices() if devices is None else devices)}
+    return 1 in kinds and 2 not in kinds  # VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU, _DISCRETE_GPU
 
 
 def list_monitors():
@@ -711,6 +737,8 @@ def inspect_hardware():
         gpus = list(enumerate(display_adapters()))
     lines = [f"GPU\t{idx}\t{name}" for idx, name in gpus]
     lines.extend(f"MON\t{idx}\t{label}" for idx, label in list_monitors())
+    if integrated_graphics_only():
+        lines.append("INTEGRATED\t1\tIntegrated graphics only")
     sys.stdout.buffer.write(("\n".join(lines) + ("\n" if lines else "")).encode("utf-8"))
     return 0
 
@@ -1203,7 +1231,7 @@ def main():
             config.write_bytes(
                 legacy.read_bytes()
                 if legacy.is_file()
-                else b"fps_limit=60\nshow_fps=1\nanisotropy=16\nmotion_blur=0\nskip_intro=1\nasync_shaders=1\n"
+                else default_config(integrated_graphics_only())
             )
         values = parse_ini(config.read_text(encoding="utf-8-sig"))
         preserved = {k: values[k] for k in LAUNCHER_PRESERVED_KEYS if k in values}

@@ -167,6 +167,7 @@ impl Paths {
             match kind {
                 "GPU" => info.gpus.push((id.to_owned(), label.to_owned())),
                 "MON" => info.monitors.push((id.to_owned(), label.to_owned())),
+                "INTEGRATED" => info.integrated_only = true,
                 _ => {}
             }
         }
@@ -388,6 +389,8 @@ pub fn write(path: &Path, content: &str) -> io::Result<()> {
 pub struct HardwareInfo {
     pub gpus: Vec<(String, String)>,
     pub monitors: Vec<(String, String)>,
+    /// Integrated graphics and no graphics card.
+    pub integrated_only: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -696,6 +699,22 @@ impl Settings {
         }
     }
 
+    /// First launch on a PC with only integrated graphics: use the Handheld picture settings,
+    /// since 1080p is far below 30 FPS there. The window mode stays, and settings that were
+    /// saved or already changed are never touched. Returns whether anything changed.
+    pub fn adapt_to_new_pc(&mut self, profile: &Path, hardware: &HardwareInfo) -> bool {
+        if !hardware.integrated_only
+            || config_file(profile).is_file()
+            || *self != Self::default()
+        {
+            return false;
+        }
+        let mode = self.mode;
+        self.apply_preset(Preset::Handheld);
+        self.mode = mode;
+        true
+    }
+
     pub fn load(profile: &Path) -> Self {
         let mut settings = Self::default();
         for (key, value) in read(&config_file(profile)).lines().filter_map(ini_field) {
@@ -904,6 +923,33 @@ mod tests {
 
         let loaded = Settings::load(dir.path());
         assert_eq!(loaded, custom);
+    }
+
+    #[test]
+    fn integrated_graphics_start_with_light_settings_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let card = HardwareInfo::default();
+        let integrated = HardwareInfo { integrated_only: true, ..Default::default() };
+
+        let mut settings = Settings::load(dir.path());
+        assert!(!settings.adapt_to_new_pc(dir.path(), &card));
+        assert_eq!(settings, Settings::default());
+        assert!(settings.adapt_to_new_pc(dir.path(), &integrated));
+        assert_eq!(settings.size, "720p");
+        assert_eq!(settings.shadow.0, "1024");
+        assert!(settings.fsr1);
+        assert_eq!(settings.mode, MODES[0]);
+
+        // A choice made before the hardware was known stays.
+        let mut chosen = Settings { size: "900p".into(), ..Settings::default() };
+        assert!(!chosen.adapt_to_new_pc(dir.path(), &integrated));
+        assert_eq!(chosen.size, "900p");
+
+        // So do saved settings, even when they are the defaults.
+        Settings::default().save(dir.path()).unwrap();
+        let mut saved = Settings::load(dir.path());
+        assert!(!saved.adapt_to_new_pc(dir.path(), &integrated));
+        assert_eq!(saved.size, "native");
     }
 
     #[test]

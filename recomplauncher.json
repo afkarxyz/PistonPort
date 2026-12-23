@@ -98,7 +98,7 @@
     {
       "id": "render_resolution",
       "label": "Resolution",
-      "help": "Internal rendering resolution. 1080p is the PS4 native resolution. Ultrawide options adjust the camera FOV automatically.",
+      "help": "Internal rendering resolution. 1080p is the PS4 native resolution. With integrated graphics, choose 720p, Low shadows and FSR 1. Ultrawide options adjust the camera FOV automatically.",
       "choices": [
         { "label": "540p", "set": { "render_resolution": "540p" } },
         { "label": "720p", "set": { "render_resolution": "720p" } },
