@@ -194,8 +194,11 @@ void Liverpool::Process(std::stop_token stoken) {
         // heap free list after minutes of play).
         // The same holds when sceGnmSubmitDone finds the GPU idle and does not block at all:
         // decoded (num_submits 0) is not done until then (work_retired).
+        // Copies of guest memory issued after the last fence must be done too: the guest reuses
+        // that memory once idle (about 1 idle in 40 was signalled with copies still running).
         if (rasterizer) {
             rasterizer->DrainDrawPipe(Vulkan::DrawPipe::ReasonSubmissionEnd);
+            rasterizer->WaitHostCopies();
             rasterizer->WaitDeferredSignals();
         }
         // spartanport: new submissions during the drain must finish before idle releases their
@@ -293,6 +296,7 @@ void RunEventWriteEop(Vulkan::Rasterizer& rasterizer, const u8* data) {
         return env && env[0] == '1';
     }();
     if (async_fences && !SpartanToggle::Disabled(SpartanToggle::AsyncFences)) {
+        SpartanCopy::FlushBatches();
         SpartanCopy::AfterCopies([eop] { SignalEop(eop); });
     } else if (Vulkan::DrawPipe::OnStageB() && !SpartanToggle::Disabled(SpartanToggle::RecorderFences)) {
         // The draw recording thread does not wait: the Vulkan recording thread signals the

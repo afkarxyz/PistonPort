@@ -228,7 +228,7 @@ void Scheduler::SignalAfterHostCopies(std::function<void()> signal) {
         signal();
         return;
     }
-    SpartanCopy::FlushBatch();
+    SpartanCopy::FlushBatches();
     deferred_signals_issued.fetch_add(1, std::memory_order_relaxed);
     Record([signal = std::move(signal), done = deferred_signals_done](vk::CommandBuffer) mutable {
         SpartanCopy::AfterCopies([signal = std::move(signal), done = std::move(done)] {

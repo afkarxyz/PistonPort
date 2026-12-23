@@ -52,7 +52,8 @@ public:
         return !threads.empty();
     }
 
-    void Async(std::function<void()> task) {
+    /// `wake`: false when the caller goes on to WaitAll(), which runs the task itself.
+    void Async(std::function<void()> task, bool wake = true) {
         {
             std::scoped_lock lk{mutex};
             const u64 epoch = epoch_base + epochs.size() - 1;
@@ -60,7 +61,9 @@ public:
             ++pending;
             async_tasks.push_back({std::move(task), epoch});
         }
-        cv.notify_one();
+        if (wake) {
+            cv.notify_one();
+        }
     }
 
     void AfterCopies(std::function<void()> callback) {
@@ -233,11 +236,62 @@ Pool& GetPool() {
     return pool;
 }
 
+/// Small copies a thread queued and has not started. Other threads start them too: the GPU
+/// command thread submits work whose copies the draw recording thread queued.
 struct Batch {
+    /// Taken for every copy (thousands per frame) and almost never contended: spins, no kernel.
+    struct Lock {
+        std::atomic<bool> held{false};
+        void lock() {
+            for (unsigned spins = 0; held.exchange(true, std::memory_order_acquire); ++spins) {
+                if (spins < 64) {
+                    __builtin_ia32_pause();
+                } else {
+                    std::this_thread::yield();
+                }
+            }
+        }
+        void unlock() {
+            held.store(false, std::memory_order_release);
+        }
+    } mutex;
     std::vector<Item> items;
     unsigned long long bytes = 0;
 };
-thread_local Batch batch;
+std::mutex batches_mutex;
+std::vector<std::shared_ptr<Batch>> batches; ///< one per thread that ever queued a copy
+thread_local std::shared_ptr<Batch> own_batch;
+
+/// `batch.mutex` is held. The pool counts the copies before it is released, so that a thread
+/// that finds the batch empty still waits for them.
+void StartBatchLocked(Batch& batch, bool wake) {
+    if (batch.items.empty()) {
+        return;
+    }
+    auto items = std::make_shared<std::vector<Item>>(std::move(batch.items));
+    batch.items = {};
+    batch.items.reserve(256);
+    batch.bytes = 0;
+    GetPool().Async(
+        [items] {
+            for (const auto& item : *items) {
+                item.run(item);
+            }
+        },
+        wake);
+}
+
+void StartBatch(Batch& batch, bool wake) {
+    std::scoped_lock lk{batch.mutex};
+    StartBatchLocked(batch, wake);
+}
+
+void StartAllBatches(bool wake) {
+    std::scoped_lock lk{batches_mutex};
+    for (const auto& batch : batches) {
+        StartBatch(*batch, wake);
+    }
+}
 
 } // namespace
 
@@ -257,19 +311,8 @@ void Async(std::function<void()> task) {
     GetPool().Async(std::move(task));
 }
 
-void FlushBatch() {
-    if (batch.items.empty()) {
-        return;
-    }
-    auto items = std::make_shared<std::vector<Item>>(std::move(batch.items));
-    batch.items = {};
-    batch.items.reserve(256);
-    batch.bytes = 0;
-    Async([items] {
-        for (const auto& item : *items) {
-            item.run(item);
-        }
-    });
+void FlushBatches() {
+    StartAllBatches(true);
 }
 
 void QueueCopy(const Item& item) {
@@ -277,28 +320,27 @@ void QueueCopy(const Item& item) {
         item.run(item);
         return;
     }
+    if (!own_batch) {
+        own_batch = std::make_shared<Batch>();
+        std::scoped_lock lk{batches_mutex};
+        batches.push_back(own_batch);
+    }
     // Smaller batches (32 items / 64 KiB, done before the next fence) measured slower.
-    batch.items.push_back(item);
-    batch.bytes += item.size;
-    if (batch.bytes >= 512 * 1024 || batch.items.size() >= 256) {
-        FlushBatch();
+    std::scoped_lock lk{own_batch->mutex};
+    own_batch->items.push_back(item);
+    own_batch->bytes += item.size;
+    if (own_batch->bytes >= 512 * 1024 || own_batch->items.size() >= 256) {
+        StartBatchLocked(*own_batch, true);
     }
 }
 
 void AfterCopies(std::function<void()> callback) {
-    FlushBatch();
     GetPool().AfterCopies(std::move(callback));
 }
 
 void WaitAsync() {
-    // The caller's own batch runs here: handing it over only to wait for it costs a wakeup.
-    if (!batch.items.empty()) {
-        for (const auto& item : batch.items) {
-            item.run(item);
-        }
-        batch.items.clear();
-        batch.bytes = 0;
-    }
+    // The batches run here: handing them over only to wait for them costs a wakeup.
+    StartAllBatches(false);
     GetPool().WaitAll();
 }
 

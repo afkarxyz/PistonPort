@@ -26,20 +26,24 @@ struct Item {
 };
 
 /// Queues a small copy in the calling thread's batch; the batch is started with Async() once it
-/// holds about 512 KiB or 256 items, or by FlushBatch()/WaitAsync(). One wakeup per batch
+/// holds about 512 KiB or 256 items, or by FlushBatches()/WaitAsync(). One wakeup per batch
 /// instead of one per copy (thousands of constant buffer copies per frame).
 void QueueCopy(const Item& item);
 
-/// Starts the calling thread's batch.
-void FlushBatch();
+/// Starts the batches of all threads: the draw recording thread queues copies that the GPU
+/// command thread then submits work for. Left unstarted, the GPU reads memory not yet copied
+/// (black or garbled frames).
+void FlushBatches();
 
-/// Starts the calling thread's batch, then waits until every task passed to Async() so far
+/// Starts the batches of all threads, then waits until every task passed to Async() so far
 /// has finished.
 void WaitAsync();
 
-/// Starts the calling thread's batch and runs `callback` once every task passed to Async() so
-/// far has finished (at once when none is pending), on whichever thread finishes last.
+/// Runs `callback` once every task passed to Async() so far has finished (at once when none is
+/// pending), on whichever thread finishes last.
 /// Callbacks run in the order they were registered.
+/// Queued copies count once their batch has started: call FlushBatches() on the thread that issues
+/// the work, not here (the Vulkan recording thread would split the batches being filled).
 void AfterCopies(std::function<void()> callback);
 
 /// Times a thread yielded while waiting for copies (diagnostics, #209).

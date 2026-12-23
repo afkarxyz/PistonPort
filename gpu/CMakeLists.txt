@@ -222,7 +222,7 @@ if (WIN32)
     # The PS4 range (64 GiB - 1 TiB) must stay free: no high-entropy ASLR for heaps and stacks.
     # The guest main thread runs on the process stack: 16 MiB, committed (no stack probes).
     target_link_options(spartanport-probe PRIVATE -Wl,--disable-high-entropy-va "SHELL:-Xlinker --stack -Xlinker 16777216,16777216")
-    # PistonPort runtime unit tests (ninja -C out/gpu pad-map-test frame-pacing-test).
+    # PistonPort runtime unit tests (ninja -C out/gpu pad-map-test frame-pacing-test copy-batches-test).
     add_executable(pad-map-test EXCLUDE_FROM_ALL ../tests/test_pad_map.c ../src/compat_win.c)
     set_target_properties(pad-map-test PROPERTIES C_STANDARD 11 C_EXTENSIONS OFF)
     target_compile_options(pad-map-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
@@ -239,3 +239,8 @@ if (WIN32)
     target_sources(frame-pacing-test PRIVATE ../src/compat_win.c)
     target_link_libraries(frame-pacing-test PRIVATE onecore bcrypt)
 endif()
+
+add_executable(copy-batches-test EXCLUDE_FROM_ALL ../tests/test_copy_batches.cpp shim/spartanport_copy.cpp)
+target_include_directories(copy-batches-test PRIVATE shim shadps4)
+target_compile_options(copy-batches-test PRIVATE -UNDEBUG)
+target_link_libraries(copy-batches-test PRIVATE Threads::Threads)
