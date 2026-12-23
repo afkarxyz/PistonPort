@@ -193,6 +193,23 @@ union Regs {
         return clipper_control.clip_disable || primitive_type == PrimitiveType::RectList;
     }
 
+    /// spartanport: clip space to give the host, whose viewport depths may be limited to [0, 1]
+    /// (no VK_EXT_depth_range_unrestricted: Intel on Windows). Cars 3 draws its shadow maps with a
+    /// depth range of [-1, 1] over a [-w, w] clip space, so depth is z/w itself. The same depth
+    /// comes from a [0, w] clip space with range [0, 1]; cutting the range off instead stored
+    /// (z/w + 1) / 2 and no shadow ever matched.
+    ClipSpace HostClipSpace(bool depth_range_unrestricted) const {
+        if (depth_range_unrestricted || clipper_control.clip_space != ClipSpace::MinusWToW) {
+            return clipper_control.clip_space;
+        }
+        const float offset = viewport_control.zoffset_enable ? viewports[0].zoffset : 0.f;
+        const float scale = viewport_control.zscale_enable ? viewports[0].zscale : 1.f;
+        const auto valid = [](float depth) { return depth >= 0.f && depth <= 1.f; };
+        const bool symmetric = valid(offset - scale) && valid(offset + scale);
+        return !symmetric && valid(offset) && valid(offset + scale) ? ClipSpace::ZeroToW
+                                                                    : ClipSpace::MinusWToW;
+    }
+
     void SetDefaults();
 };
 

@@ -217,7 +217,8 @@ const Shader::RuntimeInfo& PipelineCache::BuildRuntimeInfo(PipelineSelection& se
         info.hw.vs.num_outputs = MapOutputs(info.hw.vs.outputs, regs.vs_output_control);
         info.hw.vs.emulate_depth_negative_one_to_one =
             !instance.IsDepthClipControlSupported() &&
-            regs.clipper_control.clip_space == AmdGpu::ClipSpace::MinusWToW;
+            regs.HostClipSpace(instance.IsDepthRangeUnrestrictedSupported()) ==
+                AmdGpu::ClipSpace::MinusWToW;
         info.hw.vs.clip_disable = regs.IsClipDisabled();
         info.hw.vs.motion_vectors = sel.motion;
         break;
@@ -925,7 +926,13 @@ bool PipelineCache::RefreshGraphicsKey(PipelineSelection& sel) {
                              : AmdGpu::DepthBuffer::StencilFormat::Invalid;
     key.depth_clamp_enable = !regs.depth_render_override.disable_viewport_clamp;
     key.depth_clip_enable = regs.clipper_control.ZclipEnable();
-    key.clip_space = regs.clipper_control.clip_space;
+    key.clip_space = regs.HostClipSpace(instance.IsDepthRangeUnrestrictedSupported());
+    if (key.clip_space != regs.clipper_control.clip_space) {
+        // The guest keeps geometry in front of the [0, w] range (shadow casters near the light):
+        // clamp its depth instead of clipping it away.
+        key.depth_clamp_enable = true;
+        key.depth_clip_enable = false;
+    }
     key.provoking_vtx_last = regs.polygon_control.provoking_vtx_last;
     key.prim_type = regs.primitive_type;
     key.polygon_mode = regs.polygon_control.PolyMode();
