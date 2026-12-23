@@ -28,24 +28,41 @@ int main() {
         }
     }
     {
-        // Never longer than the limit, and shown until the scene is complete.
+        // Never longer than the limits, and shown until the scene is complete.
         Holder holder;
         auto now = start;
         unsigned held = 0;
         for (unsigned i = 0; i < 1000; ++i, now += 10ms) {
             held += holder.Hold(500, now);
         }
+        assert(held == 100);
+        assert(!holder.Hold(0, now));
+        held = 0;
+        for (unsigned i = 0; i < 1000; ++i, now += 10ms) {
+            held += holder.Hold(20, now);
+        }
         assert(held == 25);
+    }
+    {
+        // The main menu on a slow processor: held while most of the scene is missing, not for its
+        // last few draws.
+        Holder holder;
+        auto now = start;
+        for (unsigned i = 0; i < 40; ++i, now += 10ms) {
+            assert(holder.Hold(190 - i * 4, now));
+        }
+        assert(!holder.Hold(28, now));
+        assert(!holder.Hold(13, now + 10ms));
     }
     {
         // Draws that never get their shaders: a few holds, then none.
         Holder holder;
         auto now = start;
         unsigned held = 0;
-        for (unsigned i = 0; i < 1000; ++i, now += 1s) {
+        for (unsigned i = 0; i < 1000; ++i, now += 5s) {
             held += holder.Hold(500, now);
-            assert(!holder.Hold(500, now + 300ms));
-            assert(!holder.Hold(0, now + 400ms));
+            assert(!holder.Hold(500, now + 1100ms));
+            assert(!holder.Hold(0, now + 1200ms));
         }
         assert(held == SpartanIncompleteFrames::MaxTimeouts);
     }
@@ -57,9 +74,9 @@ int main() {
             assert(holder.Hold(500, now));
             assert(holder.Hold(500, now + 16ms));
             if (i % 2) {
-                assert(!holder.Hold(500, now + 300ms));
+                assert(!holder.Hold(500, now + 1100ms));
             }
-            assert(!holder.Hold(0, now + 400ms));
+            assert(!holder.Hold(0, now + 1200ms));
         }
     }
     std::puts("incomplete frames: ok");

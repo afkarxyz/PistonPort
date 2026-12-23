@@ -18,7 +18,11 @@ constexpr std::uint32_t StartMissing = 8;
 constexpr std::uint32_t KeepMissing = 3;
 /// The longest a picture is held.
 constexpr auto Longest = std::chrono::milliseconds{250};
-/// Holds in a row that ran into Longest before holding stops: draws that never get their shaders
+/// With this many draws still missing the scene is mostly black: entering the main menu or a race on
+/// a slow processor. The picture is held longer then; it is usually a loading screen.
+constexpr std::uint32_t ManyMissing = 32;
+constexpr auto LongestMany = std::chrono::milliseconds{1000};
+/// Holds in a row that ran into these limits before holding stops: draws that never get their shaders
 /// must not freeze the picture again and again.
 constexpr std::uint32_t MaxTimeouts = 3;
 
@@ -39,7 +43,8 @@ public:
             }
             state = State::Holding;
             since = now;
-        } else if (state == State::Holding && now - since >= Longest) {
+        } else if (state == State::Holding &&
+                   now - since >= (missing >= ManyMissing ? LongestMany : Longest)) {
             state = State::GaveUp;
             ++timeouts;
         }
