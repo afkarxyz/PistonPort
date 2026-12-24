@@ -97,7 +97,7 @@ class SaveSlotTest(unittest.TestCase):
             self.assertEqual((imported / (original / "P0").relative_to(profile)).read_bytes(), payload)
             bad = profile / "other-region.zip"
             with zipfile.ZipFile(bad, "w") as z:
-                z.writestr("CUSA07044/P0", payload)
+                z.writestr("CUSA00001/P0", payload)
             with self.assertRaises(ValueError):
                 slots.import_save(profile, bad)
             self.assertEqual(slots.active_root(profile), imported)
@@ -105,6 +105,21 @@ class SaveSlotTest(unittest.TestCase):
             slots.select(profile, "default")
             self.assertEqual(slots.active_root(profile), profile)
             self.assertEqual((original / "P0").read_bytes(), payload)
+
+    def test_american_save_imports_and_reaches_the_american_game(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            profile = Path(tmp) / "profile"
+            profile.mkdir()
+            payload = struct.pack("<3I", 0x207, 12, 1)
+            backup = Path(tmp) / "american.zip"
+            with zipfile.ZipFile(backup, "w") as z:
+                z.writestr("CUSA07044/P0", payload)
+                z.writestr("CUSA07044.sce_sys/param.bin", bytes(1328))
+            root = slots.slot_root(profile, slots.import_save(profile, backup))
+            slots.sync_title_save(root, "CUSA07044")
+            american = root / "savedata/1/CUSA07044/CUSA07044"
+            self.assertEqual((american / "P0").read_bytes(), payload)
+            self.assertTrue(american.with_name("CUSA07044.sce_sys").joinpath("param.bin").is_file())
 
     def test_export_save_round_trip(self):
         with tempfile.TemporaryDirectory() as tmp:

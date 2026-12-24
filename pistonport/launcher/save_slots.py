@@ -14,7 +14,7 @@ import zipfile
 from save_trophies import NON_PLATINUM, earned_trophies
 
 TITLE = "CUSA07027"
-SUPPORTED_TITLES = ("CUSA07027", "CUSA07083")
+SUPPORTED_TITLES = ("CUSA07027", "CUSA07044", "CUSA07083")  # Europe, America and Asia, Brazil
 SELECTED = "selected-save.txt"
 COMPLETE_BUILTIN = "builtin-complete-v2"
 RETIRED_BUILTINS = {"builtin-smokey", "builtin-complete"}
@@ -111,7 +111,7 @@ def sfo_param(raw, timestamp):
     fields = sfo_fields(raw)
     allowed = {t.encode("ascii") for t in SUPPORTED_TITLES}
     if any(fields.get(k, b"").rstrip(b"\0") not in allowed for k in (b"TITLE_ID", b"SAVEDATA_DIRECTORY")):
-        raise ValueError("This save belongs to another title or region. Select a Cars 3 (CUSA07027 or CUSA07083) save.")
+        raise ValueError("This save belongs to another title or region. Select a Cars 3 (CUSA07027, CUSA07044 or CUSA07083) save.")
     return struct.pack("<128s128s1024sI4xq32x", fields.get(b"MAINTITLE", b"")[:127],
                        fields.get(b"SUBTITLE", b"")[:127], fields.get(b"DETAIL", b"")[:1023],
                        int.from_bytes(fields.get(b"SAVEDATA_LIST_PARAM", b"\0")[:4], "little"), timestamp)
@@ -131,7 +131,7 @@ def save_source(source):
                 files[path] = entry
             profiles = [p for p in files if p.name == "P0"]
             if len(profiles) != 1:
-                raise ValueError("Choose a ZIP with one decrypted CUSA07027 save containing P0 and save metadata.")
+                raise ValueError("Choose a ZIP with one decrypted Cars 3 save containing P0 and save metadata.")
             base = profiles[0].parent
             def read(path, limit):
                 entry = files.get(path)

@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import importlib.util
 import math
 import os
 import struct
@@ -9,7 +10,14 @@ import subprocess
 import sys
 from pathlib import Path
 
-TARGET_HASH = "56d27cc83b7fe34921fb07413dd7c8fb255daf357a3f81c2d882969f001ff654"
+# What the four programs load into memory (see program_digest). CUSA07027 (Europe), CUSA07044
+# (America and Asia) and CUSA07083 (Brazil) v01.00 share them.
+PROGRAMS = {
+    "eboot.bin": "36ccf9a9629a4f687aaa73fbfd6abdb91d6a7ed52a54b169bb55ff7131850d8b",
+    "sce_module/libc.prx": "10f6712b122c3398255b805af4d71588145c43b890d60ed4fe471542e75050a5",
+    "sce_module/libSceFios2.prx": "107e1c4260966576b6c2cbb066e62b01d2922eaf29cfd9d3c3edd9b062d9c561",
+    "sce_module/libSceNpToolkit2.prx": "a61d84374910f654c7d7f45a0e5c811ae3a76b7b18bab19f850137a8fea8e7c1",
+}
 RESOLUTIONS = {
     "540p": (960, 540),
     "720p": (1280, 720),
@@ -469,11 +477,29 @@ def apply_graphics_patches(
     return output_path
 
 
+def program_digest(data, reference):
+    """Identify a program by what it loads, or None when it cannot be read. Dump tools wrap the
+    same program differently (SELF, or a plain ELF as emulators use), so file hashes differ."""
+    spec = importlib.util.spec_from_file_location("ps4_self", Path(reference) / "scripts/prepare.py")
+    parser = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(parser)
+    try:
+        elf, header, segments, _, _ = parser.parse_self(data)
+    except (ValueError, struct.error):
+        return None
+    h = hashlib.sha256(struct.pack("<Q", header[4]))
+    for p in segments:
+        if p["type"] in (1, 2, 0x61000000, 0x61000010):  # load, dynamic, its tables, relro
+            h.update(struct.pack("<IIQQQ", p["type"], p["flags"], p["vaddr"], p["filesz"], p["memsz"]))
+            h.update(elf[p["offset"]:p["offset"] + p["filesz"]])
+    return h.hexdigest()
+
+
 def prepare(game, reference, llvm, out, shad, prebuilt=None):
     from elftools.elf.elffile import ELFFile
 
-    if hashlib.sha256((game / "eboot.bin").read_bytes()).hexdigest() != TARGET_HASH:
-        raise ValueError("Unsupported eboot.bin. This profile targets Cars 3: Driven to Win (CUSA07027 / CUSA07083) 01.00.")
+    if program_digest((game / "eboot.bin").read_bytes(), reference) != PROGRAMS["eboot.bin"]:
+        raise ValueError("Unsupported eboot.bin. This profile targets Cars 3: Driven to Win (CUSA07027 / CUSA07044 / CUSA07083) 01.00.")
     out.mkdir(parents=True, exist_ok=True)
     for tool in ("prepare.py", "link_modules.py"):
         command = [sys.executable, reference / "scripts" / tool, game, "--out", out]

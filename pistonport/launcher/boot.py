@@ -1,7 +1,7 @@
 """Prepare and run a local CUSA07027 dump with the bundled Windows runtime."""
 from pathlib import Path
 import argparse
-from contextlib import ExitStack, nullcontext
+from contextlib import ExitStack
 import ctypes
 import hashlib
 import io
@@ -25,24 +25,28 @@ sys.path.insert(0, str(HOME / "tools"))
 try:
     from piston_prepare import (
         BASE_DMEM_MB,
+        PROGRAMS,
         _probe_image_offset,
         apply_graphics_patches,
         parse_fov_scale,
         parse_resolution,
         parse_shadow_resolution,
         prepare,
+        program_digest,
         required_dmem_mb,
     )
 except ModuleNotFoundError:
     sys.path.insert(0, str(HOME))
     from prepare import (
         BASE_DMEM_MB,
+        PROGRAMS,
         _probe_image_offset,
         apply_graphics_patches,
         parse_fov_scale,
         parse_resolution,
         parse_shadow_resolution,
         prepare,
+        program_digest,
         required_dmem_mb,
     )
 try:
@@ -804,6 +808,20 @@ def digest(path):
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
+PROGRAM_LIMIT = 64 * 1024**2
+
+
+def supported_program(name, data, expected):
+    """Whether these bytes are the game program this build was made for, however a dump wraps it."""
+    return (hashlib.sha256(data).hexdigest() == expected
+            or program_digest(data, HOME / "upstream") == PROGRAMS[name])
+
+
+def read_program(path):
+    with path.open("rb") as source:
+        return source.read(PROGRAM_LIMIT)
+
+
 def read_trophy_pack(game, package):
     name = "sce_sys/trophy/trophy00.trp"
     limit = 32 * 1024**2
@@ -839,10 +857,7 @@ def inspect_source(game, include_info=False):
             raise ValueError("The selected PKG file could not be found.")
         with Package(game, HOME / "bin/piston_pkg.dll") as package:
             sfo = b"".join(package.chunks("sce_sys/param.sfo", 512 * 1024))
-            h = hashlib.sha256()
-            for chunk in package.chunks("eboot.bin", 64 * 1024**2):
-                h.update(chunk)
-            actual = h.hexdigest()
+            program = b"".join(package.chunks("eboot.bin", PROGRAM_LIMIT))
             try:
                 art = b"".join(package.chunks("sce_sys/pic1.png", 8 * 1024**2))
             except ValueError:
@@ -851,7 +866,7 @@ def inspect_source(game, include_info=False):
         if not ((game / "eboot.bin").is_file() and (game / "sce_sys/param.sfo").is_file()
                 and (game / "assets").is_dir() and (game / "bundles").is_dir()):
             raise ValueError("Choose the game folder containing eboot.bin, assets, bundles and sce_sys.")
-        actual = digest(game / "eboot.bin")
+        program = read_program(game / "eboot.bin")
         with (game / "sce_sys/param.sfo").open("rb") as metadata:
             sfo = metadata.read(512 * 1024 + 1)
         if len(sfo) > 512 * 1024:
@@ -866,10 +881,10 @@ def inspect_source(game, include_info=False):
     version = next((value for value in versions if re.fullmatch(rb"[0-9]{2}\.[0-9]{2}", value)), b"")
     # The game program decides, as in build_image: an edition with another Title ID but the
     # same eboot.bin runs, and one with another eboot.bin cannot.
-    if actual != expected:
+    if not supported_program("eboot.bin", program, expected):
         detected = title_id.decode("ascii") + (f" v{version.decode('ascii')}" if version else "")
-        raise ValueError(f"Detected {detected}. This release supports Cars 3: Driven to Win CUSA07027 and CUSA07083, v01.00. "
-                         f"This copy has a different game program (eboot.bin {actual[:12]}), which PistonPort cannot run yet.")
+        raise ValueError(f"Detected {detected}. This release supports Cars 3: Driven to Win CUSA07027, CUSA07044 and CUSA07083, v01.00. "
+                         f"This copy has a different game program (eboot.bin {hashlib.sha256(program).hexdigest()[:12]}), which PistonPort cannot run yet.")
     if include_info:
         sys.stdout.buffer.write(title_id + b"\t" + version + b"\n")
     sys.stdout.buffer.write(art)
@@ -885,17 +900,14 @@ def build_image(game, profile, package=None):
     for name, expected in manifest["inputs"].items():
         file = game / name
         if package:
-            h = hashlib.sha256()
-            file.parent.mkdir(exist_ok=True, parents=True)
-            with (nullcontext(None) if cached else file.open("wb")) as dest:
-                for chunk in package.chunks(name, 64 * 1024**2):
-                    h.update(chunk)
-                    if dest: dest.write(chunk)
-            actual = h.hexdigest()
+            data = b"".join(package.chunks(name, PROGRAM_LIMIT))
+            if not cached:
+                file.parent.mkdir(exist_ok=True, parents=True)
+                file.write_bytes(data)
         else:
-            actual = digest(file) if file.is_file() else None
-        if actual != expected:
-            raise ValueError(f"Unsupported or incomplete game ({name}). Expected Cars 3 (CUSA07027 / CUSA07083) v1.00.")
+            data = read_program(file) if file.is_file() else b""
+        if not supported_program(name, data, expected):
+            raise ValueError(f"Unsupported or incomplete game ({name}). Expected Cars 3 (CUSA07027 / CUSA07044 / CUSA07083) v1.00.")
     for directory in ("assets", "bundles"):
         present = package.lookup(directory)[1].directory if package else (game / directory).is_dir()
         if not present:

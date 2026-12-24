@@ -107,8 +107,8 @@ impl<'a> Index<'a> {
     fn build(pkg: &'a Pkg<Mmap>) -> Result<Self> {
         let title_id = pkg.header().content_id().title_id();
         ensure!(
-            title_id == "CUSA07027" || title_id == "CUSA07083",
-            "Detected {title_id}. Expected Cars 3 (CUSA07027 or CUSA07083)."
+            matches!(title_id, "CUSA07027" | "CUSA07044" | "CUSA07083"),
+            "Detected {title_id}. Expected Cars 3 (CUSA07027, CUSA07044 or CUSA07083)."
         );
         let image = pkg.get_pfs_image().context("missing readable PFS")?;
         let outer = orbis_pfs::open_slice(image.data, Some(image.ekpfs))?;

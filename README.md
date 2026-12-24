@@ -11,7 +11,7 @@ An unofficial native PC port (Windows x64 static recompilation) of *Cars 3: Driv
 
 <a href="https://recomplauncher.com/game/pistonport"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-> **No game files are included.** You need a dump from your own PS4 (tested: CUSA07027 and CUSA07083, version 01.00). This project is not affiliated with or endorsed by Disney/Pixar, Warner Bros. Interactive Entertainment, Avalanche Software, or Sony Interactive Entertainment. *Cars 3: Driven to Win* is a trademark of Disney/Pixar.
+> **No game files are included.** You need a dump from your own PS4 (CUSA07027 Europe, CUSA07044 America and Asia, or CUSA07083 Brazil, version 01.00). This project is not affiliated with or endorsed by Disney/Pixar, Warner Bros. Interactive Entertainment, Avalanche Software, or Sony Interactive Entertainment. *Cars 3: Driven to Win* is a trademark of Disney/Pixar.
 
 ![PistonPort launcher showing the Garage](docs/images/pistonport/PistonPort-Launcher.png)
 

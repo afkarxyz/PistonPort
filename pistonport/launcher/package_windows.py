@@ -156,6 +156,10 @@ def check(runtime):
     game_exe, fresh = runtime / "bin/PistonPort.Game.exe", repo / "out/gpu/spartanport-probe.exe"
     if fresh.is_file() and sha(fresh) != sha(game_exe):
         raise SystemExit("PistonPort.Game.exe is not the latest build: run BuildRuntime.ps1.")
+    reader = (runtime / "bin/piston_pkg.dll").read_bytes()
+    titles = json.loads((repo / "recomplauncher.json").read_text(encoding="utf-8"))["inputs"][0]["check"]["ids"]
+    if any(title.encode() not in reader for title in titles):
+        raise SystemExit("piston_pkg.dll does not know every supported edition: run BuildRuntime.ps1.")
 
 
 def archive(runtime):

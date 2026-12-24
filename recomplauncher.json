@@ -6,14 +6,14 @@
   "inputs": [
     {
       "id": "game",
-      "label": "Your copy of Cars 3: Driven to Win for PS4 (CUSA07027 or CUSA07083, v01.00): a playable .pkg file, or an extracted folder with eboot.bin.",
+      "label": "Your copy of Cars 3: Driven to Win for PS4 (CUSA07027, CUSA07044 or CUSA07083, v01.00): a playable .pkg file, or an extracted folder with eboot.bin.",
       "formats": [
         { "type": "file", "extensions": ["pkg"] },
         { "type": "folder" }
       ],
       "check": {
         "file": "eboot.bin",
-        "ids": ["CUSA07027", "CUSA07083"]
+        "ids": ["CUSA07027", "CUSA07044", "CUSA07083"]
       }
     }
   ],

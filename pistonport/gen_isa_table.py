@@ -1,4 +1,4 @@
-"""Generate a G3ISA1 rewrite table for Cars 3: Driven to Win (CUSA07027 / CUSA07083).
+"""Generate a G3ISA1 rewrite table for Cars 3: Driven to Win (CUSA07027 / CUSA07044 / CUSA07083).
 
 Scans all executable segments of a prepared G3PROBE5 image for MOVBE, BMI1
 (ANDN, BEXTR, BLSI, BLSMSK, BLSR, TZCNT), and LZCNT instructions and emits a
